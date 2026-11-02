@@ -1,0 +1,35 @@
+{
+  "name": "cineshelf",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Personal movie collection app (Watched / To-Watch / genres) built with React Native 0.88 and Hermes.",
+  "scripts": {
+    "android": "react-native run-android",
+    "ios": "react-native run-ios",
+    "start": "react-native start",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@react-navigation/bottom-tabs": "^7.21.0",
+    "@react-navigation/native": "^7.5.1",
+    "@react-navigation/native-stack": "^7.21.0",
+    "react": "19.3.1",
+    "react-native": "0.88.1",
+    "react-native-mmkv": "^4.3.2",
+    "react-native-nitro-modules": "^0.37.1",
+    "react-native-safe-area-context": "^5.11.0",
+    "react-native-screens": "^4.30.1",
+    "zustand": "^5.0.16"
+  },
+  "devDependencies": {
+    "@react-native/typescript-config": "0.88.1",
+    "@types/react": "^19.3.0",
+    "typescript": "^5.9.0",
+    "vitest": "^5.1.0"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

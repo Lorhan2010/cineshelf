@@ -1,0 +1,13 @@
+node_modules/
+.env
+.env.*
+*.keystore
+!debug.keystore
+android/app/build/
+android/build/
+android/.gradle/
+ios/Pods/
+ios/build/
+*.xcuserstate
+.DS_Store
+coverage/
