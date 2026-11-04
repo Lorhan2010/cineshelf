@@ -49,7 +49,7 @@ npm run android                   # or, on a Mac: cd ios && bundle install && bu
 
 On the Android emulator, also run `adb reverse tcp:4000 tcp:4000` once per boot so the app can reach the server.
 
-Checks before every commit: `npm run typecheck`, `npm test`, `npm run lint`. CI runs the same on every pull request and every push to `main` (`.github/workflows/ci.yml`). How branches, pull requests and releases work: [CONTRIBUTING.md](CONTRIBUTING.md); what changed in each version: [CHANGELOG.md](CHANGELOG.md).
+Checks before every commit: `npm run typecheck`, `npm test`, `npm run lint`. CI runs the same on every pull request and every push to `main` (`.github/workflows/ci.yml`). How branches, pull requests and releases work: [CONTRIBUTING.md](CONTRIBUTING.md); what changed in each version: [CHANGELOG.md](CHANGELOG.md). How it fits together and how it's tested: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/TESTING.md](docs/TESTING.md).
 
 To confirm Hermes is running, evaluate `typeof HermesInternal` in React Native DevTools (press `j` in the Metro terminal): it should be `"object"`.
 
@@ -151,7 +151,7 @@ For a full real-world catalog with posters, connect the TMDB API later through y
 
 The assignment brief allows generative AI for the code, as long as it is acknowledged and referenced; it does not allow it for the video. This section is that acknowledgement.
 
-**AI assistance.** Most of the source code, tests, configuration and documentation in this repository were generated with the AI coding assistant **Claude** (Anthropic), used through **Claude Code**, on 2–4 November 2026. Every source file says so in its header comment, together with the third-party libraries that file uses; the CI workflow, pull request template, `CONTRIBUTING.md` and `CHANGELOG.md` were drafted the same way. Commits made with the assistant carry a `Co-Authored-By: Claude` line. The AI worked from my requirements and feedback and ran the tests and the app on my machine.
+**AI assistance.** Most of the source code, tests, configuration and documentation in this repository were generated with the AI coding assistant **Claude** (Anthropic), used through **Claude Code**, on 2–4 November 2026. Every source file says so in its header comment, together with the third-party libraries that file uses; the CI workflow, pull request template, `CONTRIBUTING.md`, `CHANGELOG.md` and the guides in `docs/` were drafted the same way. Commits made with the assistant carry a `Co-Authored-By: Claude` line. The AI worked from my requirements and feedback and ran the tests and the app on my machine.
 
 **My part** *(review and complete this list before submitting — it must be accurate)*:
 

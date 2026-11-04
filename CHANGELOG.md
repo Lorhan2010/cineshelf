@@ -6,6 +6,10 @@ All notable changes to CineShelf. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Added
+
+- `docs/ARCHITECTURE.md` (parts, design decisions, data, security, events, interoperability) and `docs/TESTING.md` (what the 131 tests cover, the hand checks, and the gaps).
+
 ## [1.1.0] - 2026-11-04
 
 TV series.

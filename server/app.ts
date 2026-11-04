@@ -66,8 +66,9 @@ class HttpError extends Error {
  *   POST /auth/signout-all                → 204 (every device)
  *   DELETE /account {password}            → 204 (account, sessions, profile and photo erased)
  *   GET  /health                          → 200 {ok: true}
- *   GET  /catalog                         → 200 {films, posters, importedAt, credits}
+ *   GET  /catalog                         → 200 {films, series, posters, importedAt, credits}
  *   GET  /films?kind=film|series&q=&genre=&sort=&offset=&limit= → 200 {films, total, offset, nextOffset}
+ *   POST /films/match {films: [{title, year}]} → 200 {matches}  (catalog films for built-in / own films)
  *   GET  /films/:id                       → 200 {film}   (id like wd-Q25188)
  *   GET  /profile                         → 200 {profile}
  *   PUT  /profile        {displayName, bio, location, favoriteGenres, accent} → 200 {profile}
