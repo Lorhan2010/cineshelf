@@ -26,8 +26,8 @@ if (status !== 'ok') {
 const dbPath = args['db-path'] ?? process.env.DB_PATH ?? fileURLToPath(new URL('../data/cineshelf.db', import.meta.url));
 const db = openDatabase(dbPath);
 const catalog = catalogQueries(db);
-const ids = catalog.staleTmdbIds(new Date(), Number(args.limit));
-console.log(`Looking up ${ids.length} films on TMDB…`);
+const ids = catalog.staleTmdb(new Date(), Number(args.limit));
+console.log(`Looking up ${ids.length} titles on TMDB (films and TV series)…`);
 
 let done = 0;
 let posters = 0;
@@ -37,10 +37,10 @@ const started = Date.now();
 for (let i = 0; i < ids.length; i += 120) {
   const chunk = ids.slice(i, i + 120);
   await Promise.all(
-    chunk.map(async id => {
-      const details = await tmdb.movie(id);
+    chunk.map(async ({ media, tmdbId }) => {
+      const details = await tmdb.details(media, tmdbId);
       if (details) {
-        catalog.saveTmdb(id, details, new Date());
+        catalog.saveTmdb(media, tmdbId, details, new Date());
         if (details.posterPath) posters++;
       } else failed++;
       done++;
@@ -52,4 +52,4 @@ for (let i = 0; i < ids.length; i += 120) {
 }
 const info = catalog.info();
 db.close();
-console.log(`Done. ${info.posters} of ${info.films} films now have a poster.${failed ? ` ${failed} lookups failed; run again to retry them.` : ''}`);
+console.log(`Done. ${info.posters} of ${info.films + info.series} titles (${info.films} films, ${info.series} series) now have a poster.${failed ? ` ${failed} lookups failed; run again to retry them.` : ''}`);

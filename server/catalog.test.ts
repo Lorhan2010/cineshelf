@@ -7,7 +7,8 @@ import type { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from './app.ts';
 import { catalogQueries, type CatalogQueries, type ImportFilm } from './catalog.ts';
-import { openDatabase, queries } from './db.ts';
+import { DatabaseSync as Db } from 'node:sqlite';
+import { SCHEMA_VERSION, applyMigrations, openDatabase, queries } from './db.ts';
 import { createTmdb } from './tmdb.ts';
 
 const FILMS: ImportFilm[] = [
@@ -27,6 +28,22 @@ const fakeFetch = (async (input: string | URL | Request, init?: RequestInit) => 
   expect(new Headers(init?.headers).get('authorization')).toBe('Bearer test-token');
   const id = Number(url.pathname.split('/').pop());
   if (id === 9999) return new Response('{}', { status: 404 });
+  if (url.pathname.startsWith('/3/tv/')) {
+    // TV 1434 (Family Guy) is still running; TV 5000 says "Returning Series" but last aired in 2023
+    // (TMDB slow to mark it finished); every other TV id is a show that ended in 2013.
+    const running = id === 1434 || id === 5000;
+    return Response.json({
+      poster_path: `/tv${id}.jpg`,
+      overview: `TV overview ${id}`,
+      number_of_seasons: 5,
+      number_of_episodes: 62,
+      episode_run_time: [47],
+      created_by: [{ name: 'Vince Gilligan' }],
+      networks: [{ name: 'AMC' }],
+      status: running ? 'Returning Series' : 'Ended',
+      last_air_date: id === 1434 ? '2026-05-10' : id === 5000 ? '2023-03-01' : '2013-09-29',
+    });
+  }
   return Response.json({
     poster_path: `/poster${id}.jpg`,
     overview: `Overview of ${id}`,
@@ -157,5 +174,118 @@ describe('GET /films/:id and /catalog', () => {
     expect(catalog.info().films).toBe(2);
     expect(() => catalog.importFilms([FILMS[0]!, FILMS[0]!], {})).toThrow(); // duplicate id → rolled back
     expect(catalog.info().films).toBe(2);
+  });
+});
+
+const SERIES: ImportFilm[] = [
+  // tmdb 603 on purpose: The Matrix is MOVIE 603 — TV 603 is a different title at TMDB.
+  { id: 'wd-Q1079', title: 'Breaking Bad', year: 2008, runtime: 0, director: '', genres: ['Crime', 'Drama'], tmdbId: 603, popularity: 80, endYear: null, seasons: 0, episodes: 0, network: '' },
+  { id: 'wd-Q23572', title: 'Game of Thrones', year: 2011, runtime: 57, director: 'David Benioff', genres: ['Drama', 'Fantasy'], tmdbId: 1399, popularity: 99, endYear: 2019, seasons: 8, episodes: 73, network: 'HBO' },
+  { id: 'wd-Q79784', title: 'Friends', year: 1994, runtime: 22, director: 'David Crane', genres: ['Comedy'], tmdbId: 1668, popularity: 90, endYear: 2004, seasons: 10, episodes: 236, network: 'NBC' },
+];
+
+describe('TV series', () => {
+  beforeEach(() => catalog.importFilms(SERIES, { series_imported_at: 'x' }, 'series'));
+
+  it('keeps films and series apart', async () => {
+    expect((await list('')).total).toBe(6); // films only, as before
+    const series = await list('kind=series');
+    expect(series.total).toBe(3);
+    expect(series.films.map(f => f.title)).toEqual(['Game of Thrones', 'Friends', 'Breaking Bad']);
+    expect(await titles('kind=series&q=friends')).toEqual(['Friends']);
+    expect(await titles('q=friends')).toEqual([]); // not among films
+  });
+
+  it('sorts series by number of seasons and reads series fields', async () => {
+    expect(await titles('kind=series&sort=seasons_desc')).toEqual(['Friends', 'Game of Thrones', 'Breaking Bad']);
+    const got = (await list('kind=series&q=thrones')).films[0] as unknown as Record<string, unknown>;
+    expect(got).toMatchObject({ kind: 'series', year: 2011, endYear: 2019, seasons: 8, episodes: 73, network: 'HBO', seriesStatus: 'ended' });
+  });
+
+  it('asks TMDB for TV details, and never mixes them up with a film that has the same TMDB number', async () => {
+    const res = await fetch(`${base}/films/wd-Q1079`, { headers: { Authorization: `Bearer ${token}` } });
+    const { film } = (await res.json()) as { film: Record<string, unknown> };
+    expect(tmdbCalls).toContain('/3/tv/603');
+    expect(film).toMatchObject({
+      kind: 'series',
+      posterUrlLarge: 'https://image.tmdb.org/t/p/w500/tv603.jpg',
+      seasons: 5,
+      episodes: 62,
+      runtimeMinutes: 47,
+      network: 'AMC',
+      director: 'Vince Gilligan',
+      endYear: 2013,
+      seriesStatus: 'ended',
+    });
+    // The Matrix (MOVIE 603) still gets its own poster.
+    const matrix = await fetch(`${base}/films/wd-Q83495`, { headers: { Authorization: `Bearer ${token}` } });
+    expect(((await matrix.json()) as { film: { posterUrl: string } }).film.posterUrl).toBe('https://image.tmdb.org/t/p/w185/poster603.jpg');
+    expect(db.prepare("SELECT media, tmdb_id FROM tmdb_cache WHERE tmdb_id = 603 ORDER BY media").all()).toEqual([
+      { media: 'movie', tmdb_id: 603 },
+      { media: 'tv', tmdb_id: 603 },
+    ]);
+  });
+
+  it('re-importing one kind leaves the other alone', () => {
+    catalog.importFilms(FILMS.slice(0, 2), {}, 'film');
+    expect(catalog.info()).toMatchObject({ films: 2, series: 3 });
+    catalog.importFilms(SERIES.slice(0, 1), {}, 'series');
+    expect(catalog.info()).toMatchObject({ films: 2, series: 1 });
+  });
+
+  it('trusts TMDB on whether a show is still running, over an old Wikidata end date', async () => {
+    const familyGuy = { ...SERIES[0]!, id: 'wd-Q5930', title: 'Family Guy', year: 1999, endYear: 2002, tmdbId: 1434 }; // cancelled 2002, revived 2005
+    catalog.importFilms([...SERIES, familyGuy], {}, 'series');
+    expect((await list('kind=series&q=family')).films[0]).toMatchObject({ endYear: 2002, seriesStatus: 'ended' }); // before TMDB is asked
+    const res = await fetch(`${base}/films/wd-Q5930`, { headers: { Authorization: `Bearer ${token}` } });
+    expect(((await res.json()) as { film: unknown }).film).toMatchObject({ endYear: null, seriesStatus: 'ongoing' });
+  });
+
+  it('keeps a finished show finished when TMDB still calls it "Returning Series" but nothing new has aired', async () => {
+    const quiet = { ...SERIES[0]!, id: 'wd-Q100', title: 'Quiet Show', year: 2021, endYear: 2023, tmdbId: 5000 };
+    catalog.importFilms([...SERIES, quiet], {}, 'series');
+    const res = await fetch(`${base}/films/wd-Q100`, { headers: { Authorization: `Bearer ${token}` } });
+    expect(((await res.json()) as { film: unknown }).film).toMatchObject({ endYear: 2023, seriesStatus: 'ended' });
+  });
+
+  it('fetches TV details again once if they were cached before the last-air-year column existed', () => {
+    catalog.saveTmdb('tv', 1399, { status: 'ok', posterPath: '/got.jpg', overview: '', director: '', runtime: 57, lastAirYear: 2019 }, new Date());
+    catalog.saveTmdb('tv', 1668, { status: 'ok', posterPath: '/f.jpg', overview: '', director: '', runtime: 22, lastAirYear: 2004 }, new Date());
+    db.prepare("UPDATE tmdb_cache SET last_air_year = NULL WHERE media = 'tv' AND tmdb_id = 1668").run(); // as if cached by an older version
+    const stale = catalog.staleTmdb(new Date(), 100).filter(r => r.media === 'tv');
+    expect(stale.map(r => r.tmdbId).sort()).toEqual([1668, 603]); // Breaking Bad never fetched, Friends re-fetched, GoT fresh
+  });
+
+  it('never imports a title as both a film and a series', () => {
+    // The Matrix is already a film; a series import that also lists it (Wikidata gave it a TMDB TV id) skips it.
+    expect(catalog.importFilms([...SERIES, { ...SERIES[0]!, id: 'wd-Q83495', title: 'The Matrix' }], {}, 'series')).toEqual({ saved: 3, skipped: 1 });
+    expect(catalog.ids('film').has('wd-Q83495')).toBe(true);
+    expect(catalog.ids('series').has('wd-Q83495')).toBe(false);
+    // And the other way round: a film import never turns Breaking Bad into a film.
+    expect(catalog.importFilms([...FILMS, { ...FILMS[0]!, id: 'wd-Q1079', title: 'Breaking Bad' }], {}, 'film')).toEqual({ saved: FILMS.length, skipped: 1 });
+    expect(catalog.ids('series').has('wd-Q1079')).toBe(true);
+  });
+
+  it('title matching for built-in films never picks a series', async () => {
+    const res = await fetch(`${base}/films/match`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ films: [{ title: 'Friends', year: 1994 }] }),
+    });
+    expect(((await res.json()) as { matches: unknown[] }).matches).toEqual([null]);
+  });
+});
+
+describe('schema migrations', () => {
+  it('upgrades an existing v3 database to v4 without losing cached film posters', () => {
+    const old = new Db(':memory:');
+    applyMigrations(old, 3);
+    old.prepare("INSERT INTO tmdb_cache (tmdb_id, status, poster_path, fetched_at) VALUES (603, 'ok', '/m.jpg', '2026-11-03T00:00:00Z')").run();
+    old.prepare("INSERT INTO films (id, title, sort_title, search_text, year) VALUES ('wd-Q83495', 'The Matrix', 'matrix', 'the matrix', 1999)").run();
+    applyMigrations(old);
+    expect(old.prepare('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION });
+    expect(old.prepare('SELECT media, tmdb_id, poster_path FROM tmdb_cache').all()).toEqual([{ media: 'movie', tmdb_id: 603, poster_path: '/m.jpg' }]);
+    expect(old.prepare('SELECT kind, seasons FROM films').all()).toEqual([{ kind: 'film', seasons: 0 }]);
+    old.close();
   });
 });

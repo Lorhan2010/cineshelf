@@ -74,7 +74,43 @@ const MIGRATIONS: string[] = [
      fetched_at   TEXT NOT NULL
    ) STRICT;
    CREATE TABLE catalog_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;`,
+  // 4: TV series share the catalog table (told apart by kind). TMDB numbers films and TV shows
+  //    separately, so the cache key becomes (media, tmdb_id); cached film details are kept as 'movie'.
+  `ALTER TABLE films ADD COLUMN kind TEXT NOT NULL DEFAULT 'film';
+   ALTER TABLE films ADD COLUMN end_year INTEGER;
+   ALTER TABLE films ADD COLUMN seasons INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE films ADD COLUMN episodes INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE films ADD COLUMN network TEXT NOT NULL DEFAULT '';
+   CREATE INDEX films_kind_popularity ON films(kind, popularity);
+   CREATE INDEX films_kind_title ON films(kind, sort_title, year);
+   CREATE INDEX films_kind_year ON films(kind, year, popularity);
+   CREATE TABLE tmdb_cache_v2 (
+     media         TEXT NOT NULL,                 -- 'movie' | 'tv'
+     tmdb_id       INTEGER NOT NULL,
+     status        TEXT NOT NULL,
+     poster_path   TEXT,
+     overview      TEXT NOT NULL DEFAULT '',
+     director      TEXT NOT NULL DEFAULT '',      -- films: director(s); series: creator(s)
+     runtime       INTEGER NOT NULL DEFAULT 0,    -- series: one episode
+     seasons       INTEGER NOT NULL DEFAULT 0,
+     episodes      INTEGER NOT NULL DEFAULT 0,
+     network       TEXT NOT NULL DEFAULT '',
+     series_status TEXT NOT NULL DEFAULT '',      -- 'ended' | 'ongoing' | ''
+     end_year      INTEGER,
+     fetched_at    TEXT NOT NULL,
+     PRIMARY KEY (media, tmdb_id)
+   ) STRICT;
+   INSERT INTO tmdb_cache_v2 (media, tmdb_id, status, poster_path, overview, director, runtime, fetched_at)
+     SELECT 'movie', tmdb_id, status, poster_path, overview, director, runtime, fetched_at FROM tmdb_cache;
+   DROP TABLE tmdb_cache;
+   ALTER TABLE tmdb_cache_v2 RENAME TO tmdb_cache;`,
+  // 5: the year TMDB last saw an episode air, to tell a revived show from a finished one.
+  //    NULL = cached before this column existed (TV details are then fetched again once); 0 = unknown.
+  `ALTER TABLE tmdb_cache ADD COLUMN last_air_year INTEGER;`,
 ];
+
+/** How many migrations exist (= the schema version of an up-to-date database). */
+export const SCHEMA_VERSION = MIGRATIONS.length;
 
 export interface ProfileRow {
   email: string;
@@ -92,8 +128,17 @@ export function openDatabase(path: string): DatabaseSync {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);
   db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
+  applyMigrations(db);
+  return db;
+}
+
+/**
+ * Brings a database up to `target` (default: the latest schema), one migration per transaction.
+ * PRAGMA user_version records how far it got, so each migration runs exactly once per database.
+ */
+export function applyMigrations(db: DatabaseSync, target: number = MIGRATIONS.length): void {
   const { user_version } = db.prepare('PRAGMA user_version').get() as { user_version: number };
-  for (let v = user_version; v < MIGRATIONS.length; v++) {
+  for (let v = user_version; v < Math.min(target, MIGRATIONS.length); v++) {
     db.exec('BEGIN');
     try {
       db.exec(MIGRATIONS[v]!);
@@ -104,7 +149,6 @@ export function openDatabase(path: string): DatabaseSync {
       throw e;
     }
   }
-  return db;
 }
 
 /** All SQL lives here, always with bound parameters (never string-built), so no SQL injection. */

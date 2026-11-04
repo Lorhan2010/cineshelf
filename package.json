@@ -13,7 +13,8 @@
     "server": "node --env-file-if-exists=server/.env --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON server/index.ts",
     "import:films": "node --env-file-if-exists=server/.env --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON server/import/wikidata.ts",
     "import:posters": "node --env-file-if-exists=server/.env --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON server/import/posters.ts",
-    "check": "npm run typecheck && npm test"
+    "check": "npm run typecheck && npm test",
+    "import:series": "node --env-file-if-exists=server/.env --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON server/import/wikidata-series.ts"
   },
   "dependencies": {
     "@react-navigation/bottom-tabs": "^7.21.0",

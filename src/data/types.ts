@@ -36,6 +36,15 @@ export interface Movie {
   runtimeMinutes: number;
   overview: string;
   source: 'seed' | 'custom' | 'catalog';
+  /** 'film' (the default when missing) or 'series'. */
+  kind?: 'film' | 'series';
+  /** Series only: the last year it aired; null/undefined while it is still running. */
+  endYear?: number | null;
+  /** Series only. `runtimeMinutes` is then the length of one episode. */
+  seasons?: number;
+  episodes?: number;
+  network?: string;
+  seriesStatus?: 'ended' | 'ongoing' | '';
   /** Poster image URLs (TMDB CDN); missing → the colored letter tile. */
   posterUrl?: string | null;
   posterUrlLarge?: string | null;

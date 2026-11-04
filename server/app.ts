@@ -8,7 +8,7 @@ import { TMDB_ATTRIBUTION, WIKIDATA_ATTRIBUTION, parseCatalogQuery } from '../sr
 import { GENRES } from '../src/data/types.ts';
 import { MAX_AVATAR_BYTES, sniffImageType, validateProfile, type Profile } from '../src/profile/profileLogic.ts';
 import { ACCENT_IDS, DEFAULT_ACCENT } from '../src/ui/palette.ts';
-import { TMDB_CACHE_DAYS, type CatalogQueries } from './catalog.ts';
+import { TMDB_CACHE_DAYS, type CatalogQueries, type TmdbRef } from './catalog.ts';
 import type { ProfileRow, Queries } from './db.ts';
 import type { TmdbClient } from './tmdb.ts';
 import { RateLimiter, getDummyHash, hashPassword, hashToken, newSessionToken, newUserId, verifyPassword } from './security.ts';
@@ -67,7 +67,7 @@ class HttpError extends Error {
  *   DELETE /account {password}            → 204 (account, sessions, profile and photo erased)
  *   GET  /health                          → 200 {ok: true}
  *   GET  /catalog                         → 200 {films, posters, importedAt, credits}
- *   GET  /films?q=&genre=&sort=&offset=&limit= → 200 {films, total, offset, nextOffset}
+ *   GET  /films?kind=film|series&q=&genre=&sort=&offset=&limit= → 200 {films, total, offset, nextOffset}
  *   GET  /films/:id                       → 200 {film}   (id like wd-Q25188)
  *   GET  /profile                         → 200 {profile}
  *   PUT  /profile        {displayName, bio, location, favoriteGenres, accent} → 200 {profile}
@@ -94,17 +94,18 @@ export function createApp(q: Queries, opts: AppOptions = {}) {
   const browseByUser = new RateLimiter(600, 60_000, nowMs); // generous: ~10 pages a second
 
   // Posters missing from the cache are looked up in the background, one request per film at a time.
-  const inFlight = new Set<number>();
-  function warmTmdb(ids: readonly number[]) {
+  const inFlight = new Set<string>();
+  function warmTmdb(refs: readonly TmdbRef[]) {
     if (!catalog || !tmdb?.configured) return;
-    for (const id of ids) {
-      if (inFlight.has(id)) continue;
-      inFlight.add(id);
+    for (const { media, tmdbId } of refs) {
+      const key = `${media}:${tmdbId}`;
+      if (inFlight.has(key)) continue;
+      inFlight.add(key);
       void tmdb
-        .movie(id)
-        .then(d => d && catalog.saveTmdb(id, d, now()))
+        .details(media, tmdbId)
+        .then(d => d && catalog.saveTmdb(media, tmdbId, d, now()))
         .catch(e => log(`tmdb lookup failed: ${(e as Error).message}`))
-        .finally(() => inFlight.delete(id));
+        .finally(() => inFlight.delete(key));
     }
   }
 
@@ -229,6 +230,7 @@ export function createApp(q: Queries, opts: AppOptions = {}) {
       const info = catalog.info();
       return send(res, 200, {
         films: info.films,
+        series: info.series,
         posters: info.posters,
         importedAt: info.meta.imported_at ?? null,
         credits: [WIKIDATA_ATTRIBUTION, TMDB_ATTRIBUTION],
@@ -256,7 +258,7 @@ export function createApp(q: Queries, opts: AppOptions = {}) {
         const { title, year } = (w ?? {}) as { title?: unknown; year?: unknown };
         return typeof title === 'string' && typeof year === 'number' ? catalog.match(title.slice(0, 300), year) : null;
       });
-      warmTmdb(matches.flatMap(m => (m && m.tmdbId !== null && m.fetchedAt === null ? [m.tmdbId] : [])));
+      warmTmdb(matches.flatMap(m => (m?.tmdb && m.fetchedAt === null ? [m.tmdb] : [])));
       return send(res, 200, { matches: matches.map(m => m?.film ?? null) });
     }
 
@@ -267,10 +269,11 @@ export function createApp(q: Queries, opts: AppOptions = {}) {
       let found = catalog.get(filmMatch[1]!);
       if (!found) throw new HttpError(404, 'not_found', 'No such film.');
       const stale = !found.fetchedAt || nowMs() - Date.parse(found.fetchedAt) > TMDB_CACHE_DAYS * 86_400_000;
-      if (found.tmdbId && stale && tmdb?.configured) {
-        const details = await tmdb.movie(found.tmdbId);
+      if (found.tmdb && stale && tmdb?.configured) {
+        const { media, tmdbId } = found.tmdb;
+        const details = await tmdb.details(media, tmdbId);
         if (details) {
-          catalog.saveTmdb(found.tmdbId, details, now());
+          catalog.saveTmdb(media, tmdbId, details, now());
           found = catalog.get(filmMatch[1]!) ?? found;
         }
       }

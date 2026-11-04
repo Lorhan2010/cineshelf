@@ -29,3 +29,21 @@ describe('mapGenres (Wikidata labels → CineShelf genres)', () => {
     expect(mapGenres([])).toEqual([]);
   });
 });
+
+describe('mapGenres for TV series labels', () => {
+  it('maps the common TV genres', () => {
+    expect(mapGenres(['drama television series', 'crime television series'])).toEqual(['Crime', 'Drama']);
+    expect(mapGenres(['sitcom'])).toEqual(['Comedy']);
+    expect(mapGenres(['animated sitcom'])).toEqual(['Animation', 'Comedy']);
+    expect(mapGenres(['anime television series'])).toEqual(['Animation']);
+    expect(mapGenres(['soap opera'])).toEqual(['Drama']);
+    expect(mapGenres(['telenovela'])).toEqual(['Drama', 'Romance']);
+    expect(mapGenres(["children's television series"])).toEqual(['Family']);
+    expect(mapGenres(['documentary television series'])).toEqual(['Documentary']);
+    expect(mapGenres(['police procedural', 'medical drama'])).toEqual(['Crime', 'Drama']);
+  });
+
+  it('leaves formats that are not genres unmapped', () => {
+    expect(mapGenres(['reality television', 'talk show', 'television series', 'web series'])).toEqual([]);
+  });
+});

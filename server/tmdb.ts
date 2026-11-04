@@ -3,7 +3,7 @@
 // Third-party code used here: none (only this project's own modules).
 // Minimal TMDB client used by the server to look up posters (and fill gaps in Wikidata: overview,
 // director, runtime). The key lives only in server/.env — the app never sees it — and is never logged.
-import type { TmdbDetails } from './catalog.ts';
+import type { TmdbDetails, TmdbMediaType } from './catalog.ts';
 
 export interface TmdbOptions {
   /** TMDB "API Read Access Token" (v4, sent as a Bearer token). Preferred. */
@@ -19,8 +19,65 @@ export interface TmdbClient {
   configured: boolean;
   /** Verifies the key before a bulk job: 'ok', 'unauthorized' (bad key) or 'unreachable'. */
   check(): Promise<'ok' | 'unauthorized' | 'unreachable'>;
-  /** null = TMDB unreachable / not configured / rate-limited for too long (try again later). */
-  movie(tmdbId: number): Promise<TmdbDetails | null>;
+  /**
+   * Details of a film ('movie') or TV series ('tv'): poster, overview, director/creators, runtime, and for
+   * series seasons, episodes, network and whether it has ended. null = TMDB unreachable / not configured /
+   * rate-limited for too long (try again later).
+   */
+  details(media: TmdbMediaType, tmdbId: number): Promise<TmdbDetails | null>;
+}
+
+interface TmdbMovieBody {
+  poster_path?: string | null;
+  overview?: string;
+  runtime?: number | null;
+  credits?: { crew?: Array<{ job?: string; name?: string }> };
+}
+
+interface TmdbTvBody {
+  poster_path?: string | null;
+  overview?: string;
+  number_of_seasons?: number;
+  number_of_episodes?: number;
+  episode_run_time?: number[];
+  last_episode_to_air?: { runtime?: number | null } | null;
+  created_by?: Array<{ name?: string }>;
+  networks?: Array<{ name?: string }>;
+  status?: string;
+  last_air_date?: string | null;
+}
+
+const minutes = (v: unknown) => (Number.isInteger(v) && (v as number) > 0 && (v as number) < 1000 ? (v as number) : 0);
+const count = (v: unknown) => (Number.isInteger(v) && (v as number) > 0 && (v as number) < 100_000 ? (v as number) : 0);
+
+function parseMovie(body: TmdbMovieBody): TmdbDetails {
+  const directors = (body.credits?.crew ?? []).filter(c => c.job === 'Director' && c.name).map(c => c.name!);
+  return {
+    status: 'ok',
+    posterPath: typeof body.poster_path === 'string' ? body.poster_path : null,
+    overview: (body.overview ?? '').slice(0, 2000),
+    director: [...new Set(directors)].slice(0, 2).join(', '),
+    runtime: minutes(body.runtime),
+  };
+}
+
+/** TMDB TV status → ended / still running ("Returning Series", "In Production", "Planned", …). */
+function parseTv(body: TmdbTvBody): TmdbDetails {
+  const ended = body.status === 'Ended' || body.status === 'Canceled';
+  const lastYear = Number((body.last_air_date ?? '').slice(0, 4));
+  return {
+    status: 'ok',
+    posterPath: typeof body.poster_path === 'string' ? body.poster_path : null,
+    overview: (body.overview ?? '').slice(0, 2000),
+    director: [...new Set((body.created_by ?? []).map(c => c.name).filter((n): n is string => !!n))].slice(0, 2).join(', '),
+    runtime: minutes(body.episode_run_time?.find(m => m > 0)) || minutes(body.last_episode_to_air?.runtime),
+    seasons: count(body.number_of_seasons),
+    episodes: count(body.number_of_episodes),
+    network: (body.networks?.[0]?.name ?? '').slice(0, 120),
+    seriesStatus: body.status ? (ended ? 'ended' : 'ongoing') : '',
+    endYear: ended && lastYear > 1900 ? lastYear : null,
+    lastAirYear: lastYear > 1900 ? lastYear : 0,
+  };
 }
 
 const API = 'https://api.themoviedb.org/3';
@@ -43,13 +100,13 @@ export function createTmdb(opts: TmdbOptions): TmdbClient {
     else active--;
   };
 
-  async function movie(tmdbId: number): Promise<TmdbDetails | null> {
-    if (!configured || !Number.isInteger(tmdbId) || tmdbId <= 0) return null;
+  async function details(media: TmdbMediaType, tmdbId: number): Promise<TmdbDetails | null> {
+    if (!configured || !Number.isInteger(tmdbId) || tmdbId <= 0 || (media !== 'movie' && media !== 'tv')) return null;
     await acquire();
     try {
       for (let attempt = 0; attempt < 4; attempt++) {
-        const url = new URL(`${API}/movie/${tmdbId}`);
-        url.searchParams.set('append_to_response', 'credits');
+        const url = new URL(`${API}/${media}/${tmdbId}`);
+        if (media === 'movie') url.searchParams.set('append_to_response', 'credits'); // directors
         url.searchParams.set('language', 'en-US');
         if (!readToken && apiKey) url.searchParams.set('api_key', apiKey);
         let res: Response;
@@ -68,20 +125,8 @@ export function createTmdb(opts: TmdbOptions): TmdbClient {
           continue;
         }
         if (!res.ok) return null; // 401 (bad key) etc.: don't cache, don't retry
-        const body = (await res.json()) as {
-          poster_path?: string | null;
-          overview?: string;
-          runtime?: number | null;
-          credits?: { crew?: Array<{ job?: string; name?: string }> };
-        };
-        const directors = (body.credits?.crew ?? []).filter(c => c.job === 'Director' && c.name).map(c => c.name!);
-        return {
-          status: 'ok',
-          posterPath: typeof body.poster_path === 'string' ? body.poster_path : null,
-          overview: (body.overview ?? '').slice(0, 2000),
-          director: [...new Set(directors)].slice(0, 2).join(', '),
-          runtime: Number.isInteger(body.runtime) && body.runtime! > 0 && body.runtime! < 1000 ? body.runtime! : 0,
-        };
+        const body: unknown = await res.json();
+        return media === 'tv' ? parseTv(body as TmdbTvBody) : parseMovie(body as TmdbMovieBody);
       }
       return null;
     } finally {
@@ -104,5 +149,5 @@ export function createTmdb(opts: TmdbOptions): TmdbClient {
     }
   }
 
-  return { configured, check, movie };
+  return { configured, check, details };
 }

@@ -1,6 +1,6 @@
 // CineShelf · AI-assisted code: generated with Claude (Anthropic) via Claude Code, Nov 2026, from my
 // requirements and feedback, then run and tested in my project. See README › "AI use and sources".
-// Third-party code used here: Node.js built-ins: node:fs, node:url, node:util.
+// Third-party code used here: Node.js built-ins: node:url, node:util. Data: Wikidata Query Service (CC0).
 // Builds the film catalog from Wikidata (CC0 data): `npm run import:films`
 //   --target 20000   how many films to keep (the best-known ones, by number of Wikipedia editions)
 //   --min-links 8    only consider films with at least this many Wikipedia language editions
@@ -8,12 +8,12 @@
 // Two steps, both cached in server/data/wikidata/ so a re-run (or a resumed one) is fast and polite:
 //   1. one query lists every film that has a TMDB movie id, with its popularity (~40 s)
 //   2. details for the top films are fetched by id, a few hundred at a time
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { catalogQueries, type ImportFilm } from '../catalog.ts';
 import { openDatabase } from '../db.ts';
 import { mapGenres } from './genreMap.ts';
+import { TooSlow, cached, parseRuntime, sparql } from './wikidataClient.ts';
 
 const { values: args } = parseArgs({
   options: {
@@ -25,62 +25,6 @@ const { values: args } = parseArgs({
 const TARGET = Number(args.target);
 const MIN_LINKS = Number(args['min-links']);
 const BATCH = 250;
-
-const ENDPOINT = 'https://query.wikidata.org/sparql';
-// Wikimedia asks automated clients to identify themselves.
-const USER_AGENT = 'CineShelf/0.3 (self-hosted personal movie app; one-off catalog import)';
-const CACHE_DIR = fileURLToPath(new URL('../data/wikidata/', import.meta.url));
-
-type Bindings = Array<Record<string, { value: string } | undefined>>;
-class TooSlow extends Error {}
-
-async function sparql(query: string): Promise<Bindings> {
-  for (let attempt = 0; attempt < 4; attempt++) {
-    let res: Response;
-    try {
-      res = await fetch(ENDPOINT, {
-        method: 'POST',
-        headers: { Accept: 'application/sparql-results+json', 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': USER_AGENT },
-        body: new URLSearchParams({ query }),
-        signal: AbortSignal.timeout(80_000),
-      });
-    } catch {
-      if (attempt >= 1) throw new TooSlow();
-      continue;
-    }
-    if (res.ok) {
-      const text = await res.text();
-      // WDQS can stream a partial answer followed by an error when it hits its 60 s limit.
-      try {
-        return (JSON.parse(text) as { results: { bindings: Bindings } }).results.bindings;
-      } catch {
-        throw new TooSlow();
-      }
-    }
-    if (res.status === 429) {
-      const wait = Number(res.headers.get('retry-after')) || 30;
-      console.log(`  rate-limited by Wikidata, waiting ${wait}s`);
-      await new Promise(r => setTimeout(r, wait * 1000));
-      continue;
-    }
-    if (res.status >= 500) {
-      if (attempt >= 2) throw new TooSlow();
-      await new Promise(r => setTimeout(r, 5000 * (attempt + 1)));
-      continue;
-    }
-    throw new Error(`Wikidata answered ${res.status}: ${(await res.text()).slice(0, 200)}`);
-  }
-  throw new TooSlow();
-}
-
-function cached<T>(name: string, load: () => Promise<T>): Promise<T> {
-  const file = `${CACHE_DIR}${name}.json`;
-  if (existsSync(file)) return Promise.resolve(JSON.parse(readFileSync(file, 'utf8')) as T);
-  return load().then(v => {
-    writeFileSync(file, JSON.stringify(v));
-    return v;
-  });
-}
 
 // ---------- Step 1: which films, and how well known ----------
 
@@ -164,17 +108,7 @@ SELECT ?film (GROUP_CONCAT(DISTINCT ?tl; separator="|") AS ?types) WHERE {
   return Object.fromEntries(rows.map(b => [b.film!.value.split('/').pop()!, (b.types?.value ?? '').split('|').filter(Boolean)]));
 }
 
-/** Wikidata durations are minutes almost always; a few are in seconds. */
-function parseRuntime(v: string | null): number {
-  const n = Number(v);
-  if (!Number.isFinite(n) || n <= 0) return 0;
-  if (n < 1000) return Math.round(n);
-  const minutes = Math.round(n / 60);
-  return minutes > 0 && minutes < 1000 ? minutes : 0;
-}
-
 async function main() {
-  mkdirSync(CACHE_DIR, { recursive: true });
   const t0 = Date.now();
   console.log(`Step 1/2: listing films with a TMDB id and ≥${MIN_LINKS} Wikipedia editions…`);
   const list = await listFilms();
@@ -205,10 +139,15 @@ async function main() {
   }
   await Promise.all([worker(), worker()]); // two at a time: within Wikidata's fair-use limits
 
+  const dbPath = args['db-path'] ?? process.env.DB_PATH ?? fileURLToPath(new URL('../data/cineshelf.db', import.meta.url));
+  const db = openDatabase(dbPath);
+  const catalog = catalogQueries(db);
+  const series = catalog.ids('series'); // a title is a film or a series, never both
+
   const thisYear = new Date().getUTCFullYear();
   const films: ImportFilm[] = details
     .map(d => ({ d, year: Number(d.date.slice(0, 4)) }))
-    .filter(({ d, year }) => d.title && !/^Q\d+$/.test(d.title) && year >= 1874 && year <= thisYear)
+    .filter(({ d, year }) => d.title && !/^Q\d+$/.test(d.title) && year >= 1874 && year <= thisYear && !series.has(`wd-${d.qid}`))
     .sort((a, b) => (popularity.get(b.d.qid) ?? 0) - (popularity.get(a.d.qid) ?? 0) || a.d.title.localeCompare(b.d.title))
     .slice(0, TARGET)
     .map(({ d, year }) => {
@@ -225,13 +164,10 @@ async function main() {
       };
     });
 
-  const dbPath = args['db-path'] ?? process.env.DB_PATH ?? fileURLToPath(new URL('../data/cineshelf.db', import.meta.url));
-  const db = openDatabase(dbPath);
-  catalogQueries(db).importFilms(films, {
+  catalog.importFilms(films, {
     source: 'wikidata',
     imported_at: new Date().toISOString(),
     min_links: String(MIN_LINKS),
-    film_count: String(films.length),
   });
   db.close();
   const withGenres = films.filter(f => f.genres.length).length;

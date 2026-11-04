@@ -31,7 +31,7 @@ server.headersTimeout = 10_000;
 server.listen(port, host, () => {
   const info = catalog.info();
   log(`CineShelf server on http://${host}:${port}  (database: ${dbPath})`);
-  log(`Catalog: ${info.films} films, ${info.posters} with posters. Posters from TMDB: ${tmdb.configured ? 'on' : 'off (set TMDB_READ_TOKEN in server/.env)'}`);
+  log(`Catalog: ${info.films} films and ${info.series} TV series, ${info.posters} with posters. Posters from TMDB: ${tmdb.configured ? 'on' : 'off (set TMDB_READ_TOKEN in server/.env)'}`);
 });
 
 // Remove expired sessions hourly.
