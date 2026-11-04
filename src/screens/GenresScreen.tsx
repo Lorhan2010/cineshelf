@@ -1,10 +1,13 @@
+// CineShelf · AI-assisted code: generated with Claude (Anthropic) via Claude Code, Nov 2026, from my
+// requirements and feedback, then run and tested in my project. See README › "AI use and sources".
+// Third-party code used here: @react-navigation/native (MIT); react (MIT); react-native (MIT).
 import React, { useMemo, useState } from 'react';
 import { Alert, FlatList, StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { Genre } from '../data/types';
 import type { RootNav } from '../navigation/types';
 import { computeStats, genreBreakdown, listByStatus } from '../store/collectionLogic';
-import { useAllMovies, useCollection } from '../store/useCollection';
+import { useAllMovies, useCollection, useCollectionState } from '../store/useCollection';
 import { Button, Chip, EmptyState, MovieCard } from '../ui/components';
 import { spacing, useTheme } from '../ui/theme';
 
@@ -12,9 +15,7 @@ export function GenresScreen() {
   const t = useTheme();
   const nav = useNavigation<RootNav>();
   const movies = useAllMovies();
-  const entries = useCollection(s => s.entries);
-  const customMovies = useCollection(s => s.customMovies);
-  const state = useMemo(() => ({ entries, customMovies }), [entries, customMovies]);
+  const state = useCollectionState();
 
   const stats = useMemo(() => computeStats(movies, state), [movies, state]);
   const genres = useMemo(() => genreBreakdown(movies, state), [movies, state]);

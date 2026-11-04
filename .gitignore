@@ -1,13 +1,52 @@
-node_modules/
+# --- Secrets: never commit ---------------------------------------------------
 .env
 .env.*
+!.env.example
 *.keystore
 !debug.keystore
-android/app/build/
-android/build/
-android/.gradle/
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+
+# --- Account database (SQLite) — contains user data, never commit -----------
+server/data/
+*.db
+*.db-wal
+*.db-shm
+
+# --- Dependencies -----------------------------------------------------------
+node_modules/
 ios/Pods/
+vendor/bundle/
+
+# --- Android build output and machine-specific files ------------------------
+android/.gradle/
+android/.kotlin/
+android/build/
+android/app/build/
+android/app/.cxx/
+android/local.properties
+android/captures/
+*.iml
+.idea/
+*.hprof
+
+# --- iOS / Xcode build output -----------------------------------------------
 ios/build/
+ios/.xcode.env.local
+DerivedData/
+xcuserdata/
 *.xcuserstate
-.DS_Store
+*.xccheckout
+*.moved-aside
+
+# --- Tooling ------------------------------------------------------------------
 coverage/
+.metro-health-check*
+*.log
+npm-debug.log*
+yarn-error.log
+.DS_Store
+Thumbs.db

@@ -1,0 +1,18 @@
+{
+  // The server runs directly with Node's built-in TypeScript support (type stripping), so: no emit,
+  // explicit .ts import extensions, and only syntax that can be erased.
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "skipLibCheck": true,
+    "types": ["node"]
+  },
+  // Shared rule files must stay "leaf" modules (no imports) so Node can load them as-is.
+  "include": ["./**/*.ts", "../src/auth/authLogic.ts", "../src/profile/profileLogic.ts", "../src/data/types.ts", "../src/ui/palette.ts"]
+}

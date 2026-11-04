@@ -1,12 +1,15 @@
+// CineShelf · AI-assisted code: generated with Claude (Anthropic) via Claude Code, Nov 2026, from my
+// requirements and feedback, then run and tested in my project. See README › "AI use and sources".
+// Third-party code used here: @react-navigation/native (MIT); react (MIT); react-native (MIT).
 import React, { useMemo, useState } from 'react';
 import { Alert, FlatList, Pressable, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { WatchStatus } from '../data/types';
 import type { RootNav } from '../navigation/types';
-import { listByStatus } from '../store/collectionLogic';
-import { useAllMovies, useCollection } from '../store/useCollection';
-import { EmptyState, MovieCard, Segmented } from '../ui/components';
-import { useTheme } from '../ui/theme';
+import { LIST_SORTS, listByStatus, sortListed, type ListSort } from '../store/collectionLogic';
+import { useAllMovies, useCollection, useCollectionState } from '../store/useCollection';
+import { EmptyState, MovieCard, OptionSheet, Segmented, SortButton } from '../ui/components';
+import { useAppearance, useTheme } from '../ui/theme';
 
 const TABS = [
   { value: 'towatch', label: 'To-Watch' },
@@ -18,14 +21,18 @@ export function LibraryScreen() {
   const nav = useNavigation<RootNav>();
   const [tab, setTab] = useState<WatchStatus>('towatch');
   const movies = useAllMovies();
-  const entries = useCollection(s => s.entries);
-  const customMovies = useCollection(s => s.customMovies);
+  const collection = useCollectionState();
   const { setStatus, remove } = useCollection.getState();
+  const [sortOpen, setSortOpen] = useState(false);
+  const savedSort = useAppearance(s => s.listSort);
+  const setListSort = useAppearance(s => s.setListSort);
 
-  const rows = useMemo(
-    () => listByStatus(movies, { entries, customMovies }, tab),
-    [movies, entries, customMovies, tab],
-  );
+  // Ratings only exist for watched films, so that sort is offered on the Watched tab only.
+  const sorts = LIST_SORTS.filter(o => o.id !== 'rating' || tab === 'watched');
+  const sort: ListSort = sorts.find(o => o.id === savedSort)?.id ?? 'list';
+  const sortLabel = LIST_SORTS.find(o => o.id === sort)!.label;
+
+  const rows = useMemo(() => sortListed(listByStatus(movies, collection, tab), sort), [movies, collection, tab, sort]);
 
   const confirmRemove = (movieId: string, title: string) =>
     Alert.alert('Remove from list?', title, [
@@ -36,6 +43,9 @@ export function LibraryScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: t.background }}>
       <Segmented options={TABS} value={tab} onChange={setTab} />
+      {rows.length > 1 ? (
+        <SortButton label={sortLabel} count={`${rows.length} films`} onPress={() => setSortOpen(true)} />
+      ) : null}
       <FlatList
         data={rows}
         keyExtractor={r => r.movie.id}
@@ -64,6 +74,12 @@ export function LibraryScreen() {
             <Text style={{ color: t.muted, textAlign: 'center', marginTop: 8 }}>Long-press a movie to remove it.</Text>
           ) : undefined
         }
+      />
+      <OptionSheet
+        visible={sortOpen}
+        title="Sort your list"
+        options={sorts.map(o => ({ label: o.label, selected: o.id === sort, onPress: () => setListSort(o.id) }))}
+        onClose={() => setSortOpen(false)}
       />
     </View>
   );

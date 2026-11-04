@@ -1,6 +1,11 @@
+// CineShelf · AI-assisted code: generated with Claude (Anthropic) via Claude Code, Nov 2026, from my
+// requirements and feedback, then run and tested in my project. See README › "AI use and sources".
+// Third-party code used here: react (MIT); react-native (MIT).
 import React from 'react';
-import { Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
+import { ActivityIndicator, Animated, Image, Modal, Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
+import { useLinkedFilm } from '../catalog/catalogApi';
 import type { CollectionEntry, Movie } from '../data/types';
+import { posterGradient } from './palette';
 import { formatRuntime, spacing, useTheme } from './theme';
 
 // ---------- Movie row ----------
@@ -30,9 +35,7 @@ export function MovieCard({ movie, entry, onPress, onLongPress, action }: MovieC
         styles.card,
         { backgroundColor: t.surface, borderColor: t.border, opacity: pressed ? 0.7 : 1 },
       ]}>
-      <View style={[styles.poster, { backgroundColor: t.accent }]}>
-        <Text style={[styles.posterLetter, { color: t.accentText }]}>{movie.title.charAt(0)}</Text>
-      </View>
+      <Poster movie={movie} />
       <View style={styles.cardBody}>
         <Text style={[styles.title, { color: t.text }]} numberOfLines={2}>
           {movie.title}
@@ -54,6 +57,164 @@ export function MovieCard({ movie, entry, onPress, onLongPress, action }: MovieC
         </Pressable>
       ) : null}
     </Pressable>
+  );
+}
+
+/** Colorful stand-in poster: each movie gets its own stable gradient. */
+/**
+ * The film's poster. Until it loads (or if there is none, or you're offline) a colorful tile with
+ * the title's first letter stands in; the image fades in over it.
+ */
+export function Poster({ movie, size = 'small' }: { movie: Movie; size?: 'small' | 'large' }) {
+  const [from, to] = posterGradient(movie.id);
+  const large = size === 'large';
+  const linked = useLinkedFilm(movie); // built-in / your own films borrow the catalog's poster
+  const src = movie.posterUrl ? movie : (linked ?? movie);
+  const uri = (large ? src.posterUrlLarge ?? src.posterUrl : src.posterUrl) ?? null;
+  const [failed, setFailed] = React.useState(false);
+  const fade = React.useRef(new Animated.Value(0)).current;
+  React.useEffect(() => {
+    setFailed(false);
+    fade.setValue(0);
+  }, [uri, fade]);
+  return (
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={[
+        large ? styles.posterLarge : styles.poster,
+        { backgroundColor: from, backgroundImage: `linear-gradient(160deg, ${from} 0%, ${to} 100%)` },
+      ]}>
+      <Text style={[large ? styles.posterLetterLarge : styles.posterLetter, { color: '#FFFFFF' }]}>{movie.title.charAt(0)}</Text>
+      {large ? <Text style={styles.posterYear}>{movie.year}</Text> : null}
+      {uri && !failed ? (
+        <Animated.Image
+          source={{ uri }}
+          resizeMode="cover"
+          fadeDuration={0}
+          onLoad={() => Animated.timing(fade, { toValue: 1, duration: 220, useNativeDriver: true }).start()}
+          onError={() => setFailed(true)}
+          style={[StyleSheet.absoluteFill, { opacity: fade }]}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+// ---------- Avatar ----------
+
+interface AvatarProps {
+  size: number;
+  initials: string;
+  /** Authenticated image source, or null to show initials. */
+  source: { uri: string; headers: Record<string, string> } | null;
+  busy?: boolean;
+  ring?: boolean;
+}
+
+export function Avatar({ size, initials, source, busy, ring }: AvatarProps) {
+  const t = useTheme();
+  const [failed, setFailed] = React.useState(false);
+  React.useEffect(() => setFailed(false), [source?.uri]);
+  const radius = size / 2;
+  return (
+    <View
+      style={{
+        width: size,
+        height: size,
+        borderRadius: radius,
+        backgroundColor: t.accent,
+        backgroundImage: t.gradient.hero,
+        alignItems: 'center',
+        justifyContent: 'center',
+        overflow: 'hidden',
+        borderWidth: ring ? 3 : 0,
+        borderColor: t.surface,
+      }}>
+      {source && !failed ? (
+        <Image source={source} onError={() => setFailed(true)} style={{ width: size, height: size }} accessibilityIgnoresInvertColors />
+      ) : (
+        <Text style={{ color: t.accentText, fontSize: size * 0.38, fontWeight: '800' }}>{initials}</Text>
+      )}
+      {busy ? (
+        <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center', backgroundColor: '#00000066' }]}>
+          <ActivityIndicator color="#FFFFFF" />
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+// ---------- Sort button ----------
+
+/** "⇅ Newest first ▾" pill that opens a sort menu. */
+export function SortButton({ label, onPress, count }: { label: string; onPress: () => void; count?: string }) {
+  const t = useTheme();
+  return (
+    <View style={styles.sortRow}>
+      {count ? <Text style={{ color: t.muted, fontSize: 13, flexShrink: 1 }} numberOfLines={1}>{count}</Text> : <View />}
+      <Pressable
+        onPress={onPress}
+        hitSlop={6}
+        accessibilityRole="button"
+        accessibilityLabel={`Sort: ${label}. Change sort order`}
+        style={({ pressed }) => [styles.sortPill, { backgroundColor: t.accentSoft, opacity: pressed ? 0.7 : 1 }]}>
+        <Text style={{ color: t.accent, fontSize: 14, fontWeight: '700' }}>⇅ {label} ▾</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+// ---------- Option sheet ----------
+
+export interface SheetOption {
+  label: string;
+  onPress: () => void;
+  destructive?: boolean;
+  /** Marks the current choice (shown with a check mark). */
+  selected?: boolean;
+}
+
+const SHEET_CLOSE_MS = 400; // a little longer than the Modal's slide-out animation
+
+/** Bottom sheet with a list of actions (Android alerts only fit three buttons). */
+export function OptionSheet({ visible, title, options, onClose }: { visible: boolean; title: string; options: SheetOption[]; onClose: () => void }) {
+  const t = useTheme();
+  return (
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
+      <Pressable style={styles.sheetBackdrop} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close menu">
+        <Pressable style={[styles.sheet, { backgroundColor: t.surface }]} accessibilityRole="menu" onPress={() => {}}>
+          <View style={[styles.sheetHandle, { backgroundColor: t.border }]} />
+          <Text style={[styles.sheetTitle, { color: t.muted }]} accessibilityRole="header">{title}</Text>
+          {options.map(o => (
+            <Pressable
+              key={o.label}
+              onPress={() => {
+                onClose();
+                // Run the action once the sheet has slid away: opening a system screen (photo picker,
+                // camera) while the Modal is still closing makes Android dismiss that screen again.
+                setTimeout(o.onPress, SHEET_CLOSE_MS);
+              }}
+              accessibilityRole="menuitem"
+              accessibilityLabel={o.label}
+              accessibilityState={o.selected !== undefined ? { selected: o.selected } : undefined}
+              style={({ pressed }) => [styles.sheetItem, { borderTopColor: t.border, backgroundColor: pressed || o.selected ? t.accentSoft : 'transparent' }]}>
+              <Text style={{ color: o.destructive ? t.danger : o.selected ? t.accent : t.text, fontSize: 17, fontWeight: o.selected ? '800' : '600' }}>
+                {o.selected ? '✓  ' : ''}
+                {o.label}
+              </Text>
+            </Pressable>
+          ))}
+          <Pressable
+            onPress={onClose}
+            accessibilityRole="button"
+            accessibilityLabel="Cancel"
+            style={({ pressed }) => [styles.sheetItem, { borderTopColor: t.border, opacity: pressed ? 0.6 : 1 }]}>
+            <Text style={{ color: t.muted, fontSize: 17 }}>Cancel</Text>
+          </Pressable>
+        </Pressable>
+      </Pressable>
+    </Modal>
   );
 }
 
@@ -129,7 +290,15 @@ export function Button({ label, onPress, variant = 'primary', style, disabled }:
       accessibilityState={{ disabled }}
       style={({ pressed }) => [
         styles.button,
-        { backgroundColor: filled ? color : 'transparent', borderColor: color, opacity: disabled ? 0.4 : pressed ? 0.75 : 1 },
+        {
+          backgroundColor: filled ? color : 'transparent',
+          // Primary buttons glow with the theme gradient.
+          backgroundImage: filled && variant === 'primary' ? t.gradient.hero : undefined,
+          borderColor: filled ? 'transparent' : color,
+          boxShadow: filled && !disabled ? t.shadow : undefined,
+          opacity: disabled ? 0.4 : pressed ? 0.8 : 1,
+          transform: [{ scale: pressed && !disabled ? 0.98 : 1 }],
+        },
         style,
       ]}>
       <Text style={[styles.buttonText, { color: filled ? t.accentText : color }]}>{label}</Text>
@@ -188,8 +357,18 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     gap: spacing.md,
   },
-  poster: { width: 48, height: 68, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
-  posterLetter: { fontSize: 24, fontWeight: '700' },
+  poster: { width: 48, height: 68, borderRadius: 8, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  posterLetter: { fontSize: 24, fontWeight: '800' },
+  posterLarge: { width: 120, height: 180, borderRadius: 14, alignItems: 'center', justifyContent: 'center', gap: 4, overflow: 'hidden' },
+  posterLetterLarge: { fontSize: 56, fontWeight: '800' },
+  posterYear: { color: '#FFFFFFCC', fontSize: 14, fontWeight: '600' },
+  sortRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: spacing.lg, marginBottom: spacing.sm, gap: spacing.sm },
+  sortPill: { borderRadius: 999, paddingHorizontal: spacing.md, minHeight: 36, justifyContent: 'center' },
+  sheetBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: '#00000066' },
+  sheet: { borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingBottom: spacing.xl, paddingTop: spacing.sm },
+  sheetHandle: { alignSelf: 'center', width: 40, height: 5, borderRadius: 3, marginBottom: spacing.sm },
+  sheetTitle: { fontSize: 13, fontWeight: '700', letterSpacing: 0.6, textAlign: 'center', paddingVertical: spacing.sm, textTransform: 'uppercase' },
+  sheetItem: { minHeight: 56, alignItems: 'center', justifyContent: 'center', borderTopWidth: StyleSheet.hairlineWidth },
   cardBody: { flex: 1, gap: 2 },
   title: { fontSize: 16, fontWeight: '600' },
   meta: { fontSize: 13 },

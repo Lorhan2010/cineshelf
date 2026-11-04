@@ -1,3 +1,6 @@
+// CineShelf · AI-assisted code: generated with Claude (Anthropic) via Claude Code, Nov 2026, from my
+// requirements and feedback, then run and tested in my project. See README › "AI use and sources".
+// Third-party code used here: @react-navigation/native-stack (MIT); react (MIT); react-native (MIT).
 import React, { useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';

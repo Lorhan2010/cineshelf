@@ -6,6 +6,7 @@ export const GENRES = [
   'Animation',
   'Comedy',
   'Crime',
+  'Documentary',
   'Drama',
   'Family',
   'Fantasy',
@@ -13,16 +14,19 @@ export const GENRES = [
   'Horror',
   'Music',
   'Musical',
+  'Mystery',
   'Romance',
   'Science Fiction',
   'Thriller',
+  'War',
+  'Western',
 ] as const;
 
 export type Genre = (typeof GENRES)[number];
 
 export type WatchStatus = 'watched' | 'towatch';
 
-/** A movie the app knows about: either from the bundled catalog or added by the user. */
+/** A movie the app knows about: built-in, added by the user, or from the server's catalog. */
 export interface Movie {
   id: string;
   title: string;
@@ -31,7 +35,10 @@ export interface Movie {
   director: string;
   runtimeMinutes: number;
   overview: string;
-  source: 'seed' | 'custom';
+  source: 'seed' | 'custom' | 'catalog';
+  /** Poster image URLs (TMDB CDN); missing → the colored letter tile. */
+  posterUrl?: string | null;
+  posterUrlLarge?: string | null;
 }
 
 /** What the user types into the "Add movie" form. */
@@ -58,4 +65,6 @@ export interface CollectionEntry {
 export interface CollectionState {
   customMovies: Movie[];
   entries: Record<string, CollectionEntry>;
+  /** Details of server-catalog films that are in a list, so lists work offline. */
+  catalogMovies: Record<string, Movie>;
 }

@@ -1,3 +1,6 @@
+// CineShelf · AI-assisted code: generated with Claude (Anthropic) via Claude Code, Nov 2026, from my
+// requirements and feedback, then run and tested in my project. See README › "AI use and sources".
+// Third-party code used here: none (only this project's own modules).
 // Pure functions for the collection. No React, no storage: easy to unit test and reuse on a server.
 import {
   GENRES,
@@ -8,8 +11,9 @@ import {
   type MovieInput,
   type WatchStatus,
 } from '../data/types';
+import { filmMatchKey, sortTitle } from '../catalog/catalogLogic';
 
-export const EMPTY_STATE: CollectionState = { customMovies: [], entries: {} };
+export const EMPTY_STATE: CollectionState = { customMovies: [], entries: {}, catalogMovies: {} };
 
 const FIRST_FILM_YEAR = 1888;
 
@@ -19,8 +23,56 @@ export function normalize(text: string): string {
   return base.replace(/[̀-ͯ]/g, '').toLowerCase().trim().replace(/\s+/g, ' ');
 }
 
+/** Every movie the phone knows: built-in, your own, and saved copies of server-catalog films in your lists. */
 export function allMovies(catalog: readonly Movie[], state: CollectionState): Movie[] {
-  return [...catalog, ...state.customMovies];
+  return [...catalog, ...state.customMovies, ...Object.values(state.catalogMovies ?? {})];
+}
+
+/**
+ * The phone's own copy of a film, if it already has one: same id, or same title + year
+ * (so "Inception" from the server catalog is the built-in Inception, not a duplicate).
+ */
+export function findLocalMatch(movies: readonly Movie[], film: Pick<Movie, 'id' | 'title' | 'year'>): Movie | undefined {
+  const byId = movies.find(m => m.id === film.id);
+  if (byId) return byId;
+  const key = filmMatchKey(film.title, film.year);
+  return movies.find(m => m.source !== 'catalog' && filmMatchKey(m.title, m.year) === key);
+}
+
+/**
+ * Put a film from the server catalog in a list. Keeps a copy of its details on the phone so
+ * the list works offline; if the phone already has the same film, that one is used instead.
+ */
+export function addFilmToList(
+  state: CollectionState,
+  localMovies: readonly Movie[],
+  film: Movie,
+  status: WatchStatus,
+  now: Date = new Date(),
+): { state: CollectionState; movieId: string } {
+  const local = findLocalMatch(localMovies, film);
+  if (local && local.source !== 'catalog') return { state: setStatus(state, local.id, status, now), movieId: local.id };
+  const withCopy: CollectionState = { ...state, catalogMovies: { ...(state.catalogMovies ?? {}), [film.id]: { ...film, source: 'catalog' } } };
+  return { state: setStatus(withCopy, film.id, status, now), movieId: film.id };
+}
+
+/**
+ * Upgrades saved lists from older app versions (zustand `persist` migrate).
+ * v1 → v2: added `catalogMovies`, saved copies of server-catalog films in your lists.
+ */
+export function migrateCollectionState(persisted: unknown, version: number): CollectionState {
+  const old = (persisted && typeof persisted === 'object' ? persisted : {}) as Partial<CollectionState>;
+  return {
+    customMovies: Array.isArray(old.customMovies) ? old.customMovies : [],
+    entries: old.entries && typeof old.entries === 'object' ? old.entries : {},
+    catalogMovies: version >= 2 && old.catalogMovies && typeof old.catalogMovies === 'object' ? old.catalogMovies : {},
+  };
+}
+
+/** Refresh the saved copy of a catalog film (e.g. its poster arrived later). Ignored if it isn't saved. */
+export function refreshCatalogMovie(state: CollectionState, film: Movie): CollectionState {
+  if (!state.catalogMovies?.[film.id]) return state;
+  return { ...state, catalogMovies: { ...state.catalogMovies, [film.id]: { ...film, source: 'catalog' } } };
 }
 
 export function findMovie(movies: readonly Movie[], id: string): Movie | undefined {
@@ -58,7 +110,9 @@ export function toggleStatus(state: CollectionState, movieId: string, now: Date 
 export function removeEntry(state: CollectionState, movieId: string): CollectionState {
   if (!state.entries[movieId]) return state;
   const { [movieId]: _removed, ...rest } = state.entries;
-  return { ...state, entries: rest };
+  // A catalog film's saved copy only exists for the list, so it goes too.
+  const { [movieId]: _copy, ...catalogMovies } = state.catalogMovies ?? {};
+  return { ...state, entries: rest, catalogMovies };
 }
 
 export function setRating(state: CollectionState, movieId: string, rating: number | undefined): CollectionState {
@@ -172,6 +226,36 @@ export function listByStatus(movies: readonly Movie[], state: CollectionState, s
       ? (b.entry.watchedAt ?? '').localeCompare(a.entry.watchedAt ?? '')
       : a.entry.addedAt.localeCompare(b.entry.addedAt),
   );
+}
+
+export const LIST_SORTS = [
+  { id: 'list', label: 'List order' },
+  { id: 'title', label: 'Title A–Z' },
+  { id: 'title_desc', label: 'Title Z–A' },
+  { id: 'year_desc', label: 'Newest first' },
+  { id: 'year_asc', label: 'Oldest first' },
+  { id: 'rating', label: 'Highest rated' },
+  { id: 'runtime_desc', label: 'Longest first' },
+] as const;
+export type ListSort = (typeof LIST_SORTS)[number]['id'];
+
+/**
+ * Re-orders a list. "List order" keeps listByStatus's order (To-Watch as a queue, Watched newest first).
+ * Ties always fall back to title, so the order never jumps around.
+ */
+export function sortListed(rows: readonly ListedMovie[], sort: ListSort): ListedMovie[] {
+  if (sort === 'list') return [...rows];
+  const byTitle = (a: ListedMovie, b: ListedMovie) => sortTitle(a.movie.title).localeCompare(sortTitle(b.movie.title)) || a.movie.year - b.movie.year;
+  const cmp: Record<Exclude<ListSort, 'list'>, (a: ListedMovie, b: ListedMovie) => number> = {
+    title: byTitle,
+    title_desc: (a, b) => byTitle(b, a),
+    year_desc: (a, b) => b.movie.year - a.movie.year || byTitle(a, b),
+    year_asc: (a, b) => a.movie.year - b.movie.year || byTitle(a, b),
+    rating: (a, b) => (b.entry.rating ?? 0) - (a.entry.rating ?? 0) || byTitle(a, b),
+    // Unknown runtimes (0) go last.
+    runtime_desc: (a, b) => (b.movie.runtimeMinutes || -1) - (a.movie.runtimeMinutes || -1) || byTitle(a, b),
+  };
+  return [...rows].sort(cmp[sort]);
 }
 
 /** Search title and director; optionally restrict to one genre. Empty query lists everything. */

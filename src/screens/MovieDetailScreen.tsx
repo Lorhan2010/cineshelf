@@ -1,10 +1,16 @@
+// CineShelf · AI-assisted code: generated with Claude (Anthropic) via Claude Code, Nov 2026, from my
+// requirements and feedback, then run and tested in my project. See README › "AI use and sources".
+// Third-party code used here: @react-navigation/native-stack (MIT); react (MIT); react-native (MIT).
 import React, { useEffect, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { fetchFilm, useFilmCache, useLinkedFilm } from '../catalog/catalogApi';
+import { TMDB_ATTRIBUTION } from '../catalog/catalogLogic';
+import type { Movie } from '../data/types';
 import type { RootStackParamList } from '../navigation/types';
-import { findMovie } from '../store/collectionLogic';
+import { findLocalMatch, findMovie } from '../store/collectionLogic';
 import { useAllMovies, useCollection } from '../store/useCollection';
-import { Button, EmptyState, Stars } from '../ui/components';
+import { Button, EmptyState, Poster, Stars } from '../ui/components';
 import { formatRuntime, spacing, useTheme } from '../ui/theme';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'MovieDetail'>;
@@ -12,19 +18,65 @@ type Props = NativeStackScreenProps<RootStackParamList, 'MovieDetail'>;
 export function MovieDetailScreen({ route, navigation }: Props) {
   const t = useTheme();
   const { movieId } = route.params;
-  const movie = findMovie(useAllMovies(), movieId);
-  const entry = useCollection(s => s.entries[movieId]);
-  const { setStatus, remove, rate, setNotes, deleteCustomMovie } = useCollection.getState();
+  const localMovies = useAllMovies();
+  const cached = useFilmCache(s => s.films[movieId]);
+  const [fetched, setFetched] = useState<Movie | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const isCatalogId = movieId.startsWith('wd-');
+
+  // Catalog films: fetch the full details once (large poster, overview), and refresh a saved copy.
+  useEffect(() => {
+    if (!isCatalogId) return;
+    let alive = true;
+    fetchFilm(movieId)
+      .then(film => {
+        if (!alive || !film) return;
+        setFetched(film);
+        useCollection.getState().refreshFilm(film);
+      })
+      .catch(() => alive && setLoadFailed(true));
+    return () => {
+      alive = false;
+    };
+  }, [movieId, isCatalogId]);
+
+  const found = fetched ?? cached ?? findMovie(localMovies, movieId);
+  // If the phone already has this film (built-in or your own), use that one so lists, ratings and notes match.
+  const local = found ? findLocalMatch(localMovies, found) : undefined;
+  const movie = local ?? found;
+  const linked = useLinkedFilm(movie ?? { title: '', year: 0, source: 'catalog' });
+  const entry = useCollection(s => (movie ? s.entries[movie.id] : undefined));
+  const { setStatus, addFilm, remove, rate, setNotes, deleteCustomMovie } = useCollection.getState();
   const [draftNotes, setDraftNotes] = useState(entry?.notes ?? '');
 
   useEffect(() => {
     if (movie) navigation.setOptions({ title: movie.title });
   }, [movie, navigation]);
 
-  if (!movie) return <EmptyState title="Movie not found" body="It may have been deleted." />;
+  if (!movie) {
+    if (isCatalogId && !loadFailed) return <ActivityIndicator color={t.accent} style={{ marginTop: 48 }} accessibilityLabel="Loading film" />;
+    return (
+      <EmptyState
+        title={isCatalogId ? 'Couldn’t load this film' : 'Movie not found'}
+        body={isCatalogId ? 'The film server can’t be reached right now.' : 'It may have been deleted.'}
+      />
+    );
+  }
+
+  // Poster and overview: the film's own, else from the catalog (server details or title match).
+  const extra = (found && found.id !== movie.id ? found : null) ?? linked;
+  const display: Movie = {
+    ...movie,
+    posterUrl: movie.posterUrl ?? extra?.posterUrl ?? null,
+    posterUrlLarge: movie.posterUrlLarge ?? extra?.posterUrlLarge ?? null,
+    overview: movie.overview || extra?.overview || '',
+    director: movie.director && movie.director !== 'Unknown' ? movie.director : extra?.director || movie.director,
+  };
+  const fromCatalog = movie.source === 'catalog' || extra !== null;
 
   const status = entry?.status;
-  const facts = [String(movie.year), formatRuntime(movie.runtimeMinutes), movie.director].filter(Boolean).join('  ·  ');
+  const place = (s: 'towatch' | 'watched') => (movie.source === 'catalog' && !entry ? addFilm(movie, s) : setStatus(movie.id, s));
+  const facts = [String(display.year), formatRuntime(display.runtimeMinutes), display.director].filter(Boolean).join('  ·  ');
 
   const confirmDelete = () =>
     Alert.alert('Delete this movie?', 'It will be removed from the database and your lists.', [
@@ -41,10 +93,21 @@ export function MovieDetailScreen({ route, navigation }: Props) {
 
   return (
     <ScrollView style={{ backgroundColor: t.background }} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <Text style={[styles.title, { color: t.text }]}>{movie.title}</Text>
-      <Text style={{ color: t.muted, fontSize: 15 }}>{facts}</Text>
-      <Text style={{ color: t.accent, fontSize: 14 }}>{movie.genres.join(' · ')}</Text>
-      {movie.overview ? <Text style={[styles.overview, { color: t.text }]}>{movie.overview}</Text> : null}
+      <View style={styles.hero}>
+        <Poster movie={display} size="large" />
+        <View style={{ flex: 1, gap: 6 }}>
+          <Text style={[styles.title, { color: t.text }]}>{display.title}</Text>
+          <Text style={{ color: t.muted, fontSize: 15 }}>{facts}</Text>
+          <View style={styles.genreRow}>
+            {display.genres.map(g => (
+              <Text key={g} style={[styles.genrePill, { color: t.accent, backgroundColor: t.accentSoft }]}>
+                {g}
+              </Text>
+            ))}
+          </View>
+        </View>
+      </View>
+      {display.overview ? <Text style={[styles.overview, { color: t.text }]}>{display.overview}</Text> : null}
 
       <Text style={[styles.section, { color: t.muted }]}>
         {status === 'watched' ? 'IN WATCHED' : status === 'towatch' ? 'IN TO-WATCH' : 'NOT IN YOUR LISTS'}
@@ -53,13 +116,13 @@ export function MovieDetailScreen({ route, navigation }: Props) {
         <Button
           label={status === 'towatch' ? 'Queued ✓' : 'To-Watch'}
           variant={status === 'towatch' ? 'primary' : 'secondary'}
-          onPress={() => setStatus(movie.id, 'towatch')}
+          onPress={() => place('towatch')}
           style={{ flex: 1 }}
         />
         <Button
           label={status === 'watched' ? 'Watched ✓' : 'Watched'}
           variant={status === 'watched' ? 'primary' : 'secondary'}
-          onPress={() => setStatus(movie.id, 'watched')}
+          onPress={() => place('watched')}
           style={{ flex: 1 }}
         />
       </View>
@@ -89,13 +152,18 @@ export function MovieDetailScreen({ route, navigation }: Props) {
       ) : null}
 
       {movie.source === 'custom' ? <Button label="Delete this movie" variant="danger" onPress={confirmDelete} /> : null}
+      {fromCatalog ? <Text style={[styles.credits, { color: t.muted }]}>{TMDB_ATTRIBUTION}</Text> : null}
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   content: { padding: spacing.lg, gap: spacing.sm, paddingBottom: 48 },
-  title: { fontSize: 26, fontWeight: '700' },
+  title: { fontSize: 24, fontWeight: '800' },
+  credits: { fontSize: 11, marginTop: spacing.lg, textAlign: 'center' },
+  hero: { flexDirection: 'row', gap: spacing.lg, alignItems: 'flex-start', marginBottom: spacing.sm },
+  genreRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 2 },
+  genrePill: { fontSize: 12, fontWeight: '700', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, overflow: 'hidden' },
   overview: { fontSize: 16, lineHeight: 23, marginTop: spacing.sm },
   section: { fontSize: 12, fontWeight: '700', letterSpacing: 0.8, marginTop: spacing.lg },
   row: { flexDirection: 'row', gap: spacing.sm },

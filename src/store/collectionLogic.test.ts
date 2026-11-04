@@ -1,9 +1,17 @@
+// CineShelf · AI-assisted code: generated with Claude (Anthropic) via Claude Code, Nov 2026, from my
+// requirements and feedback, then run and tested in my project. See README › "AI use and sources".
+// Third-party code used here: vitest (MIT).
 import { describe, expect, it } from 'vitest';
 import { SEED_MOVIES } from '../data/seedMovies';
 import { GENRES } from '../data/types';
 import {
   EMPTY_STATE,
   addCustomMovie,
+  addFilmToList,
+  findLocalMatch,
+  migrateCollectionState,
+  refreshCatalogMovie,
+  sortListed,
   allMovies,
   computeStats,
   deleteCustomMovie,
@@ -124,5 +132,77 @@ describe('search, genres and stats', () => {
     s = setRating(s, 'seed-010', 4);
     expect(genreBreakdown(SEED_MOVIES, s)[0]).toEqual({ genre: 'Science Fiction', watched: 2, toWatch: 1 });
     expect(computeStats(SEED_MOVIES, s)).toEqual({ watchedCount: 2, toWatchCount: 1, minutesWatched: 317, averageRating: 4.5 });
+  });
+});
+
+describe('server catalog films in lists', () => {
+  const film = (over: Partial<import('../data/types').Movie> = {}): import('../data/types').Movie => ({
+    id: 'wd-Q170564',
+    title: 'Paddington 2', // not one of the 30 built-in films
+    year: 2017,
+    genres: ['Comedy', 'Family'],
+    director: 'Paul King',
+    runtimeMinutes: 103,
+    overview: '',
+    source: 'catalog',
+    posterUrl: 'https://image.tmdb.org/t/p/w185/x.jpg',
+    ...over,
+  });
+
+  it('saves a copy so the list works offline, and drops it when removed', () => {
+    const { state, movieId } = addFilmToList(EMPTY_STATE, SEED_MOVIES, film(), 'towatch', t0);
+    expect(movieId).toBe('wd-Q170564');
+    expect(state.catalogMovies['wd-Q170564']?.posterUrl).toContain('tmdb');
+    expect(listByStatus(allMovies(SEED_MOVIES, state), state, 'towatch').map(r => r.movie.title)).toEqual(['Paddington 2']);
+    const removed = removeEntry(state, movieId);
+    expect(removed.catalogMovies).toEqual({});
+    expect(removed.entries).toEqual({});
+  });
+
+  it('uses the built-in copy when the same film is already on the phone', () => {
+    const builtIn = SEED_MOVIES[0]!;
+    const { state, movieId } = addFilmToList(EMPTY_STATE, SEED_MOVIES, film({ id: 'wd-Q1', title: builtIn.title, year: builtIn.year }), 'watched', t0);
+    expect(movieId).toBe(builtIn.id);
+    expect(state.catalogMovies).toEqual({});
+    expect(findLocalMatch(SEED_MOVIES, { id: 'wd-Q1', title: builtIn.title.toUpperCase(), year: builtIn.year })?.id).toBe(builtIn.id);
+    expect(findLocalMatch(SEED_MOVIES, { id: 'wd-Q1', title: builtIn.title, year: builtIn.year + 1 })).toBeUndefined();
+  });
+
+  it('refreshes a saved copy only if it is in a list', () => {
+    const { state } = addFilmToList(EMPTY_STATE, SEED_MOVIES, film({ posterUrl: null }), 'towatch', t0);
+    expect(refreshCatalogMovie(state, film({ posterUrl: 'https://image.tmdb.org/t/p/w185/new.jpg' })).catalogMovies['wd-Q170564']?.posterUrl).toMatch(/new\.jpg$/);
+    expect(refreshCatalogMovie(EMPTY_STATE, film())).toBe(EMPTY_STATE);
+  });
+
+  it('migrates v1 saved lists without losing anything', () => {
+    const v1 = { customMovies: [], entries: { 'seed-001': { movieId: 'seed-001', status: 'towatch', addedAt: t0.toISOString() } } };
+    expect(migrateCollectionState(v1, 1)).toEqual({ ...v1, catalogMovies: {} });
+    expect(migrateCollectionState(null, 1)).toEqual(EMPTY_STATE);
+  });
+});
+
+describe('sortListed', () => {
+  const make = (id: string, title: string, year: number, runtimeMinutes: number, rating?: number) => ({
+    movie: { id, title, year, genres: ['Drama' as const], director: '', runtimeMinutes, overview: '', source: 'seed' as const },
+    entry: { movieId: id, status: 'watched' as const, addedAt: t0.toISOString(), rating },
+  });
+  const rows = [make('1', 'The Matrix', 1999, 136, 4), make('2', 'Alien', 1979, 117, 5), make('3', 'Zodiac', 2007, 0), make('4', 'Amélie', 2001, 122, 4)];
+  const titles = (sort: Parameters<typeof sortListed>[1]) => sortListed(rows, sort).map(r => r.movie.title);
+
+  it('sorts by title ignoring "The" and accents, both ways', () => {
+    expect(titles('title')).toEqual(['Alien', 'Amélie', 'The Matrix', 'Zodiac']);
+    expect(titles('title_desc')).toEqual(['Zodiac', 'The Matrix', 'Amélie', 'Alien']);
+  });
+
+  it('sorts by year, rating and runtime with title as the tie-break', () => {
+    expect(titles('year_desc')).toEqual(['Zodiac', 'Amélie', 'The Matrix', 'Alien']);
+    expect(titles('year_asc')).toEqual(['Alien', 'The Matrix', 'Amélie', 'Zodiac']);
+    expect(titles('rating')).toEqual(['Alien', 'Amélie', 'The Matrix', 'Zodiac']);
+    expect(titles('runtime_desc')).toEqual(['The Matrix', 'Amélie', 'Alien', 'Zodiac']); // unknown runtime last
+  });
+
+  it('"List order" keeps the given order and never mutates the input', () => {
+    expect(titles('list')).toEqual(['The Matrix', 'Alien', 'Zodiac', 'Amélie']);
+    expect(rows.map(r => r.movie.title)).toEqual(['The Matrix', 'Alien', 'Zodiac', 'Amélie']);
   });
 });
