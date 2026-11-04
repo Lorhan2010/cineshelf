@@ -6,6 +6,27 @@ All notable changes to CineShelf. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-11-04
+
+TV series.
+
+### Added
+
+- **TV series** in Search: a *Films | TV series* switch over 10,000 series from Wikidata, with posters from TMDB. Each series shows its run ("2008–2013", or "2019–" while it is still on), seasons, episodes, episode length, network and creators. Search also matches creators, and there is a *Most seasons* sort.
+- Series go in the same To-Watch and Watched lists. **My list** has an *All / Films / TV series* filter, and Stats counts a watched series as episodes × episode length.
+- `npm run import:series` builds the series part of the catalog. It leaves out award shows, news, sports, talk and game shows, song contests and TV films.
+
+### Changed
+
+- The **My movies** tab is now **My list**.
+- *Longest first* sorts by total watch time, so a long series comes before a long film.
+- Chips and switches have 44 pt touch targets.
+
+### Database
+
+- Server migrations 4 and 5: films and series share the catalog table, told apart by `kind`; the TMDB cache is keyed by media type, because TMDB numbers films and TV shows separately; TMDB's last air year is stored to tell a revived show from a finished one.
+- Lists saved on the phone move to version 3; titles saved earlier become films.
+
 ## [1.0.0] - 2026-11-04
 
 The first complete version: accounts on your own server, a 30,000-film catalog, profiles and the run to the cinema.
@@ -37,6 +58,7 @@ Everything after the starter (0.1.0) was first built without commits. On 4 Novem
 
 - The starter app: 30 built-in films, To-Watch and Watched lists, ratings and notes, an add-a-movie form, genres and stats, and unit tests.
 
-[Unreleased]: https://github.com/OWNER/cineshelf/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/OWNER/cineshelf/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/OWNER/cineshelf/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/OWNER/cineshelf/compare/v0.1.0...v1.0.0
 [0.1.0]: https://github.com/OWNER/cineshelf/releases/tag/v0.1.0

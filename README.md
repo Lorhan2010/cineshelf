@@ -2,7 +2,7 @@
 
 A personal movie collection app — **To-Watch** and **Watched** lists, genres, star ratings, notes and stats — built with **React Native 0.88.1**, **React 19.3** and the **Hermes** engine (New Architecture).
 
-**Search** browses a catalog of **30,000 films** (from Wikidata, with posters from TMDB) that lives in your own SQLite database, sortable A–Z, by year, popularity or runtime. 30 films are also built into the app so it works offline, and you can add any other movie yourself. Your lists are saved on the phone, encrypted per account. Signing in uses a small account server with a SQLite database that runs on your own computer (`server/`).
+**Search** browses a catalog of **30,000 films** and **10,000 TV series** (from Wikidata, with posters from TMDB) that lives in your own SQLite database, sortable A–Z, by year, popularity, runtime or number of seasons. 30 films are also built into the app so it works offline, and you can add any other movie yourself. Your lists are saved on the phone, encrypted per account. Signing in uses a small account server with a SQLite database that runs on your own computer (`server/`).
 
 ## What's included
 
@@ -20,8 +20,8 @@ A personal movie collection app — **To-Watch** and **Watched** lists, genres, 
 | `src/ui/CinemaRun.tsx` | The evening scene: your avatar runs to the cinema (40 s), with its ↻ restart button |
 | `src/ui/Runner.tsx` | The avatar (SVG, drawn after your photo) with jointed knees/elbows; the run cycle's angles are in `cinemaRunLogic.ts` (tested) |
 | `src/catalog/` | Catalog rules shared with the server (`catalogLogic.ts`: sort orders, title sort keys, search folding — tested) and the API client |
-| `server/catalog.ts`, `server/tmdb.ts` | Film catalog queries (search, genre filter, sorting, paging) and the TMDB poster lookup |
-| `server/import/` | `wikidata.ts` builds the catalog, `posters.ts` fetches posters; `genreMap.ts` maps Wikidata genres (tested) |
+| `server/catalog.ts`, `server/tmdb.ts` | Film and TV catalog queries (search, genre filter, sorting, paging) and the TMDB lookup (posters, series seasons/episodes) |
+| `server/import/` | `wikidata.ts` builds the films, `wikidata-series.ts` the TV series (both via `wikidataClient.ts`), `posters.ts` fetches posters; `genreMap.ts` maps Wikidata genres (tested) |
 | `src/ui/palette.ts` | Color themes, poster gradients and WCAG contrast math (tested: every theme passes AA) |
 | `src/profile/` | Profile rules (`profileLogic.ts`, shared with the server, tested) and the profile store |
 | `src/screens/ProfileScreen.tsx` | Photo, name, location, bio, favorite genres, color theme, account details, sign out |
@@ -36,8 +36,9 @@ npm install
 cp .env.example .env              # API_URL: where the app finds the server (see "Accounts" below)
 cp server/.env.example server/.env  # optional: TMDB key for film posters (see "The film catalog")
 
-# Once: build the film catalog (~5 min) and fetch posters (~15 min, needs the TMDB key)
+# Once: build the catalog (films ~5 min, TV series ~12 min) and fetch posters (~20 min, needs the TMDB key)
 npm run import:films -- --target 30000
+npm run import:series -- --target 10000
 npm run import:posters
 
 # Start (three terminals)
@@ -79,20 +80,23 @@ Plain `http://` is accepted only in development builds and only for addresses on
 
 Not included yet: password reset and email verification (there's no mail server), and HTTPS for the server itself.
 
-## The film catalog
+## The film and TV catalog
 
-**Search** shows the catalog on your server: 30,000 of the best-known films (by how many Wikipedia language editions cover them), from 1890s silents to this year's releases. Type to search titles and directors (accents and case don't matter, every word must match), filter by genre, and sort by **Most popular, Title A–Z / Z–A, Newest / Oldest, Longest / Shortest**. Results load 40 at a time as you scroll. Your lists (**My movies**) can be sorted the same way, plus **Highest rated** for watched films; the app remembers your choice.
+**Search** shows the catalog on your server: 30,000 of the best-known films (by how many Wikipedia language editions cover them), from 1890s silents to this year's releases. Type to search titles and directors (accents and case don't matter, every word must match), filter by genre, and sort by **Most popular, Title A–Z / Z–A, Newest / Oldest, Longest / Shortest**. Results load 40 at a time as you scroll. Your lists (**My list**) can be sorted the same way, plus **Highest rated** for watched titles; the app remembers your choice.
 
-Films you add to a list are saved on the phone, so your lists still work when the server is off; Search then falls back to the films on your phone.
+**TV series** — the **Films | TV series** switch at the top of Search browses 10,000 of the best-known series. Each shows its run (**2008–2013**, or **2019–** while it's still on), seasons, episodes, episode length, network and creators; search matches titles and creators, and there's a **Most seasons** sort. Award ceremonies, song contests, sports, news, talk and game shows are left out on import. Series go in the same To-Watch / Watched lists as films; **My list** has an **All / Films / TV series** filter, and Stats counts a watched series as episodes × episode length. Adding a title by hand is for films only.
+
+Titles you add to a list are saved on the phone, so your lists still work when the server is off; Search then falls back to the titles on your phone.
 
 **Where it comes from**
 
 - `npm run import:films` builds the catalog from [Wikidata](https://www.wikidata.org) (CC0, free to store). One query lists every film with a TMDB id and its popularity, then details are fetched by id in batches; everything is cached in `server/data/wikidata/`, so re-runs are quick. `--target 40000` (or a lower `--min-links`) imports more.
+- `npm run import:series` does the same for TV series (Wikidata items with a TMDB TV id). Each import replaces only its own kind, so re-running one never touches the other.
 - **Posters** come from [TMDB](https://www.themoviedb.org). Their API is free for personal apps:
   1. Create an account at themoviedb.org → **Settings → API** → request a key (choose personal / non-commercial).
   2. Copy `server/.env.example` to `server/.env` and paste the **API Read Access Token** after `TMDB_READ_TOKEN=`.
-  3. Run `npm run import:posters` (~15 min for 30,000 films, resumable), and restart `npm run server`.
-  The key stays on your server and is never sent to the phone. Without it, films show their colored letter tile. Films browsed before the bulk run get their posters fetched on demand. Details are refreshed after 180 days, as TMDB asks.
+  3. Run `npm run import:posters` (~20 min for 40,000 films and series, resumable), and restart `npm run server`.
+  The key stays on your server and is never sent to the phone. Without it, titles show their colored letter tile. Titles browsed before the bulk run get their posters fetched on demand. Details are refreshed after 180 days, as TMDB asks. For series, TMDB also fills in seasons, episodes, episode length, network and whether the show has ended. TMDB numbers films and TV shows separately (movie 603 is *The Matrix*, TV show 603 is something else), so its cache is keyed by both.
 - The 30 built-in films and films you add yourself get the matching catalog poster by title and year.
 
 This product uses the TMDB API but is not endorsed or certified by TMDB.
@@ -151,7 +155,7 @@ The assignment brief allows generative AI for the code, as long as it is acknowl
 
 **My part** *(review and complete this list before submitting — it must be accurate)*:
 
-- Defined what the app should do and changed direction as it developed: accounts and security, a self-hosted SQLite database (instead of Supabase or Docker), a 20,000–30,000-film catalog with posters, sorting, the profile, the cinema animation and its avatar, the tab order, the app icon.
+- Defined what the app should do and changed direction as it developed: accounts and security, a self-hosted SQLite database (instead of Supabase or Docker), a 20,000–30,000-film catalog with posters, sorting, the profile, the cinema animation and its avatar, the tab order, the app icon, a TV series section.
 - Made the design choices offered along the way (e.g. Wikidata + TMDB with the key kept on the server; the catalog stored on my server rather than bundled in the app).
 - Set up the tools: Android Studio SDK and emulator, the TMDB API key, the local server.
 - Tested the app on the Android emulator and reported problems and wanted changes (e.g. "make it more human", the poster boxes, the tab order).
@@ -176,7 +180,7 @@ The assignment brief allows generative AI for the code, as long as it is acknowl
 | Node.js 24 (`node:http`, `node:crypto`, `node:sqlite`) | MIT (SQLite: public domain) | The account + catalog server |
 | vitest, typescript (Apache-2.0), eslint, prettier | MIT | Tests, type checking, linting |
 
-**Data and web services:** film data from [Wikidata](https://www.wikidata.org) (CC0, queried through the Wikidata Query Service); film posters and overviews from [TMDB](https://www.themoviedb.org) — *This product uses the TMDB API but is not endorsed or certified by TMDB.*
+**Data and web services:** film and TV series data from [Wikidata](https://www.wikidata.org) (CC0, queried through the Wikidata Query Service); posters, overviews and series details from [TMDB](https://www.themoviedb.org) — *This product uses the TMDB API but is not endorsed or certified by TMDB.*
 
 ## Working on it with Claude Code
 
