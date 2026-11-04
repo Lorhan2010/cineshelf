@@ -4,9 +4,20 @@
 import React from 'react';
 import { ActivityIndicator, Animated, Image, Modal, Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import { useLinkedFilm } from '../catalog/catalogApi';
+import { plural, titleYears } from '../catalog/catalogLogic';
 import type { CollectionEntry, Movie } from '../data/types';
 import { posterGradient } from './palette';
 import { formatRuntime, spacing, useTheme } from './theme';
+
+/** One line under a title: "2010 · Sci-Fi · 2 h 28 min" for a film, "2008–2013 · 5 seasons · Crime · Drama" for a series. */
+function cardMeta(movie: Movie): string {
+  const genres = movie.genres.join(' · ');
+  const parts =
+    movie.kind === 'series'
+      ? [titleYears(movie), movie.seasons ? plural(movie.seasons, 'season') : 'TV series', genres]
+      : [movie.year ? String(movie.year) : '', genres, formatRuntime(movie.runtimeMinutes)];
+  return parts.filter(Boolean).join('  ·  ');
+}
 
 // ---------- Movie row ----------
 
@@ -21,16 +32,15 @@ interface MovieCardProps {
 
 export function MovieCard({ movie, entry, onPress, onLongPress, action }: MovieCardProps) {
   const t = useTheme();
-  const meta = [String(movie.year), movie.genres.join(' · '), formatRuntime(movie.runtimeMinutes)]
-    .filter(Boolean)
-    .join('  ·  ');
+  const meta = cardMeta(movie);
+  const series = movie.kind === 'series';
   return (
     <Pressable
       onPress={onPress}
       onLongPress={onLongPress}
       accessibilityRole="button"
-      accessibilityLabel={`${movie.title}, ${movie.year}`}
-      accessibilityHint="Opens movie details"
+      accessibilityLabel={`${movie.title}, ${series ? `TV series, ${titleYears(movie)}` : movie.year}`}
+      accessibilityHint={series ? 'Opens series details' : 'Opens movie details'}
       style={({ pressed }) => [
         styles.card,
         { backgroundColor: t.surface, borderColor: t.border, opacity: pressed ? 0.7 : 1 },
@@ -86,7 +96,7 @@ export function Poster({ movie, size = 'small' }: { movie: Movie; size?: 'small'
         { backgroundColor: from, backgroundImage: `linear-gradient(160deg, ${from} 0%, ${to} 100%)` },
       ]}>
       <Text style={[large ? styles.posterLetterLarge : styles.posterLetter, { color: '#FFFFFF' }]}>{movie.title.charAt(0)}</Text>
-      {large ? <Text style={styles.posterYear}>{movie.year}</Text> : null}
+      {large ? <Text style={styles.posterYear}>{titleYears(movie)}</Text> : null}
       {uri && !failed ? (
         <Animated.Image
           source={{ uri }}
@@ -259,6 +269,7 @@ export function Chip({ label, selected, onPress }: ChipProps) {
   return (
     <Pressable
       onPress={onPress}
+      hitSlop={4} // 36 pt tall + 4 above and below = a 44 pt touch target
       accessibilityRole="button"
       accessibilityState={{ selected }}
       style={[
@@ -306,7 +317,7 @@ export function Button({ label, onPress, variant = 'primary', style, disabled }:
   );
 }
 
-/** Two-option switcher used for Watched / To-Watch. */
+/** Small switcher: To-Watch / Watched, Films / TV series. */
 export function Segmented<T extends string>({
   options,
   value,
@@ -325,6 +336,7 @@ export function Segmented<T extends string>({
           <Pressable
             key={o.value}
             onPress={() => onChange(o.value)}
+            hitSlop={4}
             accessibilityRole="tab"
             accessibilityState={{ selected: active }}
             style={[styles.segment, active && { backgroundColor: t.accent }]}>

@@ -2,19 +2,30 @@
 // requirements and feedback, then run and tested in my project. See README › "AI use and sources".
 // Third-party code used here: @react-navigation/native (MIT); react (MIT); react-native (MIT).
 import React, { useMemo, useState } from 'react';
-import { Alert, FlatList, Pressable, Text, View } from 'react-native';
+import { Alert, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { WatchStatus } from '../data/types';
 import type { RootNav } from '../navigation/types';
-import { LIST_SORTS, listByStatus, sortListed, type ListSort } from '../store/collectionLogic';
+import { LIST_SORTS, filterByKind, listByStatus, sortListed, type KindFilter, type ListSort } from '../store/collectionLogic';
 import { useAllMovies, useCollection, useCollectionState } from '../store/useCollection';
-import { EmptyState, MovieCard, OptionSheet, Segmented, SortButton } from '../ui/components';
-import { useAppearance, useTheme } from '../ui/theme';
+import { Chip, EmptyState, MovieCard, OptionSheet, Segmented, SortButton } from '../ui/components';
+import { spacing, useAppearance, useTheme } from '../ui/theme';
 
 const TABS = [
   { value: 'towatch', label: 'To-Watch' },
   { value: 'watched', label: 'Watched' },
 ] as const;
+
+const KIND_FILTERS: ReadonlyArray<{ value: KindFilter; label: string; one: string; many: string }> = [
+  { value: 'all', label: 'All', one: 'title', many: 'titles' },
+  { value: 'film', label: 'Films', one: 'film', many: 'films' },
+  { value: 'series', label: 'TV series', one: 'series', many: 'series' },
+];
+
+function emptyTitle(tab: WatchStatus, kind: KindFilter): string {
+  const what = kind === 'series' ? 'series' : kind === 'film' ? 'films' : 'movies or series';
+  return tab === 'towatch' ? `No ${what} queued yet` : `No watched ${what} yet`;
+}
 
 export function LibraryScreen() {
   const t = useTheme();
@@ -26,13 +37,19 @@ export function LibraryScreen() {
   const [sortOpen, setSortOpen] = useState(false);
   const savedSort = useAppearance(s => s.listSort);
   const setListSort = useAppearance(s => s.setListSort);
+  const savedKind = useAppearance(s => s.listKind);
+  const setListKind = useAppearance(s => s.setListKind);
+  const kind = KIND_FILTERS.find(k => k.value === savedKind) ?? KIND_FILTERS[0]!;
 
-  // Ratings only exist for watched films, so that sort is offered on the Watched tab only.
+  // Ratings only exist for watched titles, so that sort is offered on the Watched tab only.
   const sorts = LIST_SORTS.filter(o => o.id !== 'rating' || tab === 'watched');
   const sort: ListSort = sorts.find(o => o.id === savedSort)?.id ?? 'list';
   const sortLabel = LIST_SORTS.find(o => o.id === sort)!.label;
 
-  const rows = useMemo(() => sortListed(listByStatus(movies, collection, tab), sort), [movies, collection, tab, sort]);
+  const rows = useMemo(
+    () => sortListed(filterByKind(listByStatus(movies, collection, tab), kind.value), sort),
+    [movies, collection, tab, kind.value, sort],
+  );
 
   const confirmRemove = (movieId: string, title: string) =>
     Alert.alert('Remove from list?', title, [
@@ -43,8 +60,13 @@ export function LibraryScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: t.background }}>
       <Segmented options={TABS} value={tab} onChange={setTab} />
+      <View style={styles.kinds}>
+        {KIND_FILTERS.map(k => (
+          <Chip key={k.value} label={k.label} selected={k.value === kind.value} onPress={() => setListKind(k.value)} />
+        ))}
+      </View>
       {rows.length > 1 ? (
-        <SortButton label={sortLabel} count={`${rows.length} films`} onPress={() => setSortOpen(true)} />
+        <SortButton label={sortLabel} count={`${rows.length} ${kind.many}`} onPress={() => setSortOpen(true)} />
       ) : null}
       <FlatList
         data={rows}
@@ -65,13 +87,17 @@ export function LibraryScreen() {
         )}
         ListEmptyComponent={
           <EmptyState
-            title={tab === 'towatch' ? 'Nothing queued yet' : 'No watched movies yet'}
-            body="Find films in Search, or tap + to add one that isn't in the database."
+            title={emptyTitle(tab, kind.value)}
+            body={
+              kind.value === 'series'
+                ? 'Switch Search to TV series to find shows to follow.'
+                : "Find films and series in Search, or tap + to add a film that isn't in the database."
+            }
           />
         }
         ListFooterComponent={
           rows.length > 0 ? (
-            <Text style={{ color: t.muted, textAlign: 'center', marginTop: 8 }}>Long-press a movie to remove it.</Text>
+            <Text style={{ color: t.muted, textAlign: 'center', marginTop: 8 }}>Long-press a title to remove it.</Text>
           ) : undefined
         }
       />
@@ -99,3 +125,7 @@ export function AddButton() {
     </Pressable>
   );
 }
+
+const styles = StyleSheet.create({
+  kinds: { flexDirection: 'row', gap: spacing.sm, paddingHorizontal: spacing.lg, marginTop: -spacing.xs, marginBottom: spacing.md },
+});

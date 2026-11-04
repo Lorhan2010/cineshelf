@@ -94,7 +94,7 @@ export const useCollection = create<CollectionStore>()(
     }),
     {
       name: PERSIST_KEY,
-      version: 2,
+      version: 3,
       migrate: logic.migrateCollectionState,
       storage: createJSONStorage(() => noStorage),
       partialize: pick, // persist data only, never the action functions

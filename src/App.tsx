@@ -74,8 +74,8 @@ function Tabs() {
   useLinkLocalFilms();
   return (
     <Tab.Navigator
-      // Tab order (left → right): Profile, Search, My movies, Stats. The app still opens on
-      // My movies, and Android's back button returns there rather than to the left-most tab.
+      // Tab order (left → right): Profile, Search, My list, Stats. The app still opens on
+      // My list, and Android's back button returns there rather than to the left-most tab.
       initialRouteName="Library"
       backBehavior="initialRoute"
       tabBar={renderTabBar}
@@ -86,7 +86,7 @@ function Tabs() {
       }}>
       <Tab.Screen name="Profile" component={ProfileScreen} options={{ headerShown: false, tabBarIcon: ProfileTabIcon }} />
       <Tab.Screen name="Search" component={SearchScreen} options={{ tabBarIcon: SearchIcon }} />
-      <Tab.Screen name="Library" component={LibraryScreen} options={{ title: 'My movies', tabBarIcon: LibraryIcon }} />
+      <Tab.Screen name="Library" component={LibraryScreen} options={{ title: 'My list', tabBarIcon: LibraryIcon }} />
       <Tab.Screen name="Genres" component={GenresScreen} options={{ title: 'Genres & stats', tabBarLabel: 'Stats', tabBarIcon: StatsIcon }} />
     </Tab.Navigator>
   );

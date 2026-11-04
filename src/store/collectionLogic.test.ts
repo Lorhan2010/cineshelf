@@ -8,7 +8,10 @@ import {
   EMPTY_STATE,
   addCustomMovie,
   addFilmToList,
+  computeStats as stats,
+  filterByKind,
   findLocalMatch,
+  watchMinutes,
   migrateCollectionState,
   refreshCatalogMovie,
   sortListed,
@@ -204,5 +207,63 @@ describe('sortListed', () => {
   it('"List order" keeps the given order and never mutates the input', () => {
     expect(titles('list')).toEqual(['The Matrix', 'Alien', 'Zodiac', 'Amélie']);
     expect(rows.map(r => r.movie.title)).toEqual(['The Matrix', 'Alien', 'Zodiac', 'Amélie']);
+  });
+});
+
+describe('TV series', () => {
+  const series = {
+    id: 'wd-Q1079',
+    title: 'Breaking Bad',
+    year: 2008,
+    genres: ['Crime' as const, 'Drama' as const],
+    director: 'Vince Gilligan',
+    runtimeMinutes: 47, // one episode
+    overview: '',
+    source: 'catalog' as const,
+    kind: 'series' as const,
+    endYear: 2013,
+    seasons: 5,
+    episodes: 62,
+  };
+
+  it('counts a series as episodes × episode length', () => {
+    expect(watchMinutes(series)).toBe(47 * 62);
+    expect(watchMinutes({ ...series, episodes: 0 })).toBe(0); // unknown → not guessed
+    expect(watchMinutes({ runtimeMinutes: 148 })).toBe(148); // films (no kind) as before
+  });
+
+  it('adds a watched series to the hours in the stats', () => {
+    const { state } = addFilmToList(EMPTY_STATE, SEED_MOVIES, series, 'watched', t0);
+    expect(stats(allMovies(SEED_MOVIES, state), state).minutesWatched).toBe(47 * 62);
+  });
+
+  it('never mistakes a series for a built-in film with the same title and year', () => {
+    const inception = SEED_MOVIES.find(m => m.title === 'Inception')!;
+    const show = { ...series, id: 'wd-Q999', title: inception.title, year: inception.year };
+    expect(findLocalMatch(SEED_MOVIES, show)).toBeUndefined();
+    expect(findLocalMatch(SEED_MOVIES, { ...show, kind: 'film' })?.id).toBe(inception.id);
+    // Added to a list, it gets its own saved copy instead of queueing the film.
+    const { state, movieId } = addFilmToList(EMPTY_STATE, SEED_MOVIES, show, 'towatch', t0);
+    expect(movieId).toBe('wd-Q999');
+    expect(state.entries[inception.id]).toBeUndefined();
+  });
+
+  it('sorts "Longest first" by total watch time, so a long series beats a long film', () => {
+    const film = { ...series, id: 'f', title: 'Long film', kind: 'film' as const, runtimeMinutes: 200 };
+    const rows = [film, series].map(movie => ({ movie, entry: { movieId: movie.id, status: 'watched' as const, addedAt: t0.toISOString() } }));
+    expect(sortListed(rows, 'runtime_desc').map(r => r.movie.title)).toEqual(['Breaking Bad', 'Long film']);
+  });
+
+  it('filters a list to films or series', () => {
+    const rows = [{ movie: { kind: 'series' as const } }, { movie: {} }, { movie: { kind: 'film' as const } }];
+    expect(filterByKind(rows, 'series')).toHaveLength(1);
+    expect(filterByKind(rows, 'film')).toHaveLength(2); // no kind = film
+    expect(filterByKind(rows, 'all')).toHaveLength(3);
+  });
+
+  it('marks titles saved by older versions as films (v2 → v3)', () => {
+    const v2 = { customMovies: [], entries: {}, catalogMovies: { 'wd-Q1': { id: 'wd-Q1', title: 'Old', year: 2000, genres: [], director: '', runtimeMinutes: 90, overview: '', source: 'catalog' } } };
+    expect(migrateCollectionState(v2, 2).catalogMovies['wd-Q1']?.kind).toBe('film');
+    expect(migrateCollectionState({ ...v2, catalogMovies: { 'wd-Q2': { ...series } } }, 3).catalogMovies['wd-Q2']?.kind).toBe('series');
   });
 });

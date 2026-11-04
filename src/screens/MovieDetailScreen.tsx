@@ -5,10 +5,10 @@ import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { fetchFilm, useFilmCache, useLinkedFilm } from '../catalog/catalogApi';
-import { TMDB_ATTRIBUTION } from '../catalog/catalogLogic';
+import { TMDB_ATTRIBUTION, seriesSize, titleYears } from '../catalog/catalogLogic';
 import type { Movie } from '../data/types';
 import type { RootStackParamList } from '../navigation/types';
-import { findLocalMatch, findMovie } from '../store/collectionLogic';
+import { findLocalMatch, findMovie, watchMinutes } from '../store/collectionLogic';
 import { useAllMovies, useCollection } from '../store/useCollection';
 import { Button, EmptyState, Poster, Stars } from '../ui/components';
 import { formatRuntime, spacing, useTheme } from '../ui/theme';
@@ -54,11 +54,11 @@ export function MovieDetailScreen({ route, navigation }: Props) {
   }, [movie, navigation]);
 
   if (!movie) {
-    if (isCatalogId && !loadFailed) return <ActivityIndicator color={t.accent} style={{ marginTop: 48 }} accessibilityLabel="Loading film" />;
+    if (isCatalogId && !loadFailed) return <ActivityIndicator color={t.accent} style={{ marginTop: 48 }} accessibilityLabel="Loading details" />;
     return (
       <EmptyState
-        title={isCatalogId ? 'Couldn’t load this film' : 'Movie not found'}
-        body={isCatalogId ? 'The film server can’t be reached right now.' : 'It may have been deleted.'}
+        title={isCatalogId ? 'Couldn’t load this title' : 'Movie not found'}
+        body={isCatalogId ? 'The catalog server can’t be reached right now.' : 'It may have been deleted.'}
       />
     );
   }
@@ -76,7 +76,20 @@ export function MovieDetailScreen({ route, navigation }: Props) {
 
   const status = entry?.status;
   const place = (s: 'towatch' | 'watched') => (movie.source === 'catalog' && !entry ? addFilm(movie, s) : setStatus(movie.id, s));
-  const facts = [String(display.year), formatRuntime(display.runtimeMinutes), display.director].filter(Boolean).join('  ·  ');
+  const series = display.kind === 'series';
+  // Films: "2010 · 2 h 28 min · Christopher Nolan". Series: "2008–2013 · AMC", then size and creators below.
+  const facts = (series ? [titleYears(display), display.network] : [String(display.year), formatRuntime(display.runtimeMinutes), display.director])
+    .filter(Boolean)
+    .join('  ·  ');
+  const total = watchMinutes(display);
+  const seriesFacts = series
+    ? [
+        seriesSize(display),
+        display.runtimeMinutes > 0 ? `${display.runtimeMinutes} min episodes${total >= 90 ? ` (about ${Math.round(total / 60)} h in all)` : ''}` : '',
+        display.director ? `Created by ${display.director}` : '',
+        display.seriesStatus === 'ongoing' ? 'Still running' : display.seriesStatus === 'ended' || display.endYear ? 'Ended' : '',
+      ].filter(Boolean)
+    : [];
 
   const confirmDelete = () =>
     Alert.alert('Delete this movie?', 'It will be removed from the database and your lists.', [
@@ -97,7 +110,13 @@ export function MovieDetailScreen({ route, navigation }: Props) {
         <Poster movie={display} size="large" />
         <View style={{ flex: 1, gap: 6 }}>
           <Text style={[styles.title, { color: t.text }]}>{display.title}</Text>
+          {series ? <Text style={[styles.kindTag, { color: t.accent }]}>TV SERIES</Text> : null}
           <Text style={{ color: t.muted, fontSize: 15 }}>{facts}</Text>
+          {seriesFacts.map(line => (
+            <Text key={line} style={[styles.seriesFact, { color: t.muted }]}>
+              {line}
+            </Text>
+          ))}
           <View style={styles.genreRow}>
             {display.genres.map(g => (
               <Text key={g} style={[styles.genrePill, { color: t.accent, backgroundColor: t.accentSoft }]}>
@@ -160,6 +179,8 @@ export function MovieDetailScreen({ route, navigation }: Props) {
 const styles = StyleSheet.create({
   content: { padding: spacing.lg, gap: spacing.sm, paddingBottom: 48 },
   title: { fontSize: 24, fontWeight: '800' },
+  kindTag: { fontSize: 12, fontWeight: '800', letterSpacing: 0.8 },
+  seriesFact: { fontSize: 14 },
   credits: { fontSize: 11, marginTop: spacing.lg, textAlign: 'center' },
   hero: { flexDirection: 'row', gap: spacing.lg, alignItems: 'flex-start', marginBottom: spacing.sm },
   genreRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 2 },

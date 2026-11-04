@@ -5,7 +5,7 @@ import { create } from 'zustand';
 import { apiRequest, isApiError } from '../auth/authApi';
 import { currentToken, useAuth } from '../auth/useAuth';
 import { GENRES, type Genre, type Movie } from '../data/types';
-import { TMDB_IMAGE_BASE, filmMatchKey, type CatalogSort } from './catalogLogic';
+import { TMDB_IMAGE_BASE, filmMatchKey, readSeriesFields, type CatalogKind, type CatalogSort } from './catalogLogic';
 
 export interface FilmPage {
   films: Movie[];
@@ -15,6 +15,7 @@ export interface FilmPage {
 
 export interface CatalogInfo {
   films: number;
+  series: number;
   posters: number;
   importedAt: string | null;
   credits: string[];
@@ -34,11 +35,13 @@ async function authed<T>(path: string): Promise<T> {
 // Only accept poster URLs from TMDB's HTTPS image CDN, whatever the server sends.
 const safePoster = (v: unknown) => (typeof v === 'string' && v.startsWith(`${TMDB_IMAGE_BASE}/`) ? v : null);
 
-/** Turns a server film into the app's Movie, dropping anything unexpected. */
+/** Turns a server film or series into the app's Movie, dropping anything unexpected. */
 export function toMovie(raw: unknown): Movie | null {
   const r = raw as Record<string, unknown> | null;
   if (!r || typeof r.id !== 'string' || !/^wd-Q\d+$/.test(r.id) || typeof r.title !== 'string') return null;
+  const series = readSeriesFields(r);
   return {
+    ...(series.kind === 'series' ? series : { kind: 'film' as const }),
     id: r.id,
     title: r.title,
     year: Number.isInteger(r.year) ? (r.year as number) : 0,
@@ -52,8 +55,8 @@ export function toMovie(raw: unknown): Movie | null {
   };
 }
 
-export async function fetchFilms(p: { q: string; genre: Genre | undefined; sort: CatalogSort; offset: number }): Promise<FilmPage> {
-  const params = new URLSearchParams({ sort: p.sort, offset: String(p.offset) });
+export async function fetchFilms(p: { kind: CatalogKind; q: string; genre: Genre | undefined; sort: CatalogSort; offset: number }): Promise<FilmPage> {
+  const params = new URLSearchParams({ kind: p.kind, sort: p.sort, offset: String(p.offset) });
   if (p.q.trim()) params.set('q', p.q.trim());
   if (p.genre) params.set('genre', p.genre);
   const page = await authed<{ films: unknown[]; total: number; nextOffset: number | null }>(`/films?${params}`);
@@ -117,7 +120,10 @@ const inFlight = new Set<string>();
 
 export async function linkLocalFilms(movies: readonly Movie[], onRefreshed?: (film: Movie) => void): Promise<void> {
   const known = useFilmLinks.getState().byKey;
-  const pending = movies.filter(m => !m.posterUrl && m.year > 0 && !(filmMatchKey(m.title, m.year) in known) && !inFlight.has(filmMatchKey(m.title, m.year)));
+  // Title matching is for films; a saved series gets fresh details when its page is opened.
+  const pending = movies.filter(
+    m => m.kind !== 'series' && !m.posterUrl && m.year > 0 && !(filmMatchKey(m.title, m.year) in known) && !inFlight.has(filmMatchKey(m.title, m.year)),
+  );
   if (pending.length === 0) return;
   const keys = pending.map(m => filmMatchKey(m.title, m.year));
   keys.forEach(k => inFlight.add(k));

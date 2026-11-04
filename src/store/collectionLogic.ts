@@ -31,12 +31,13 @@ export function allMovies(catalog: readonly Movie[], state: CollectionState): Mo
 /**
  * The phone's own copy of a film, if it already has one: same id, or same title + year
  * (so "Inception" from the server catalog is the built-in Inception, not a duplicate).
+ * A TV series only ever matches by id: the built-in and hand-added titles are all films.
  */
-export function findLocalMatch(movies: readonly Movie[], film: Pick<Movie, 'id' | 'title' | 'year'>): Movie | undefined {
+export function findLocalMatch(movies: readonly Movie[], film: Pick<Movie, 'id' | 'title' | 'year' | 'kind'>): Movie | undefined {
   const byId = movies.find(m => m.id === film.id);
-  if (byId) return byId;
+  if (byId || film.kind === 'series') return byId;
   const key = filmMatchKey(film.title, film.year);
-  return movies.find(m => m.source !== 'catalog' && filmMatchKey(m.title, m.year) === key);
+  return movies.find(m => m.source !== 'catalog' && (m.kind ?? 'film') === 'film' && filmMatchKey(m.title, m.year) === key);
 }
 
 /**
@@ -59,14 +60,32 @@ export function addFilmToList(
 /**
  * Upgrades saved lists from older app versions (zustand `persist` migrate).
  * v1 → v2: added `catalogMovies`, saved copies of server-catalog films in your lists.
+ * v2 → v3: titles gained a `kind` (film | series); everything saved before then is a film.
  */
 export function migrateCollectionState(persisted: unknown, version: number): CollectionState {
   const old = (persisted && typeof persisted === 'object' ? persisted : {}) as Partial<CollectionState>;
+  const copies = version >= 2 && old.catalogMovies && typeof old.catalogMovies === 'object' ? old.catalogMovies : {};
   return {
     customMovies: Array.isArray(old.customMovies) ? old.customMovies : [],
     entries: old.entries && typeof old.entries === 'object' ? old.entries : {},
-    catalogMovies: version >= 2 && old.catalogMovies && typeof old.catalogMovies === 'object' ? old.catalogMovies : {},
+    catalogMovies:
+      version >= 3
+        ? copies
+        : Object.fromEntries(Object.entries(copies).map(([id, m]) => [id, { ...m, kind: m.kind ?? 'film' }])),
   };
+}
+
+/** Minutes it takes to watch a title: a film's runtime, or a series' episode length × episodes (0 if unknown). */
+export function watchMinutes(m: Pick<Movie, 'runtimeMinutes' | 'kind' | 'episodes'>): number {
+  if (m.kind === 'series') return m.runtimeMinutes > 0 && (m.episodes ?? 0) > 0 ? m.runtimeMinutes * m.episodes! : 0;
+  return Math.max(0, m.runtimeMinutes);
+}
+
+export type KindFilter = 'all' | 'film' | 'series';
+
+/** Keeps only films or only series (titles without a kind are films). */
+export function filterByKind<T extends { movie: Pick<Movie, 'kind'> }>(rows: readonly T[], kind: KindFilter): T[] {
+  return kind === 'all' ? [...rows] : rows.filter(r => (r.movie.kind ?? 'film') === kind);
 }
 
 /** Refresh the saved copy of a catalog film (e.g. its poster arrived later). Ignored if it isn't saved. */
@@ -252,8 +271,8 @@ export function sortListed(rows: readonly ListedMovie[], sort: ListSort): Listed
     year_desc: (a, b) => b.movie.year - a.movie.year || byTitle(a, b),
     year_asc: (a, b) => a.movie.year - b.movie.year || byTitle(a, b),
     rating: (a, b) => (b.entry.rating ?? 0) - (a.entry.rating ?? 0) || byTitle(a, b),
-    // Unknown runtimes (0) go last.
-    runtime_desc: (a, b) => (b.movie.runtimeMinutes || -1) - (a.movie.runtimeMinutes || -1) || byTitle(a, b),
+    // Total watch time (a series counts all its episodes); unknown (0) goes last.
+    runtime_desc: (a, b) => (watchMinutes(b.movie) || -1) - (watchMinutes(a.movie) || -1) || byTitle(a, b),
   };
   return [...rows].sort(cmp[sort]);
 }
@@ -313,7 +332,7 @@ export function computeStats(movies: readonly Movie[], state: CollectionState): 
     if (!movie) continue;
     if (entry.status === 'watched') {
       watchedCount += 1;
-      minutesWatched += movie.runtimeMinutes;
+      minutesWatched += watchMinutes(movie);
       if (entry.rating !== undefined) ratings.push(entry.rating);
     } else {
       toWatchCount += 1;

@@ -51,11 +51,19 @@ const prefsStorage: StateStorage = {
 interface AppearanceStore {
   accent: AccentId;
   setAccent: (accent: AccentId) => void;
-  /** Last chosen sort orders (ids are checked where they're used). */
+  /** Last chosen sort orders and filters (ids are checked where they're used). */
   listSort: string;
+  /** My list: 'all' | 'film' | 'series'. */
+  listKind: string;
+  /** Search: films or TV series, each with its own sort. */
+  catalogKind: string;
   catalogSort: string;
+  seriesSort: string;
   setListSort: (id: string) => void;
+  setListKind: (kind: string) => void;
+  setCatalogKind: (kind: string) => void;
   setCatalogSort: (id: string) => void;
+  setSeriesSort: (id: string) => void;
 }
 
 export const useAppearance = create<AppearanceStore>()(
@@ -64,15 +72,29 @@ export const useAppearance = create<AppearanceStore>()(
       accent: DEFAULT_ACCENT,
       setAccent: accent => set({ accent: isAccentId(accent) ? accent : DEFAULT_ACCENT }),
       listSort: 'list',
+      listKind: 'all',
+      catalogKind: 'film',
       catalogSort: 'popular',
+      seriesSort: 'popular',
       setListSort: listSort => set({ listSort }),
+      setListKind: listKind => set({ listKind }),
+      setCatalogKind: catalogKind => set({ catalogKind }),
       setCatalogSort: catalogSort => set({ catalogSort }),
+      setSeriesSort: seriesSort => set({ seriesSort }),
     }),
     {
       name: 'appearance',
+      // Fields added later simply start at their defaults, so no version bump is needed for them.
       version: 1,
       storage: createJSONStorage(() => prefsStorage),
-      partialize: s => ({ accent: s.accent, listSort: s.listSort, catalogSort: s.catalogSort }),
+      partialize: s => ({
+        accent: s.accent,
+        listSort: s.listSort,
+        listKind: s.listKind,
+        catalogKind: s.catalogKind,
+        catalogSort: s.catalogSort,
+        seriesSort: s.seriesSort,
+      }),
     },
   ),
 );
