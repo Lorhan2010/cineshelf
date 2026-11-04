@@ -12,7 +12,7 @@ Personal movie collection app. React Native 0.88.1, React 19.3, Hermes, New Arch
 - `npm start` / `npm run android` / `npm run ios` — this repo is the whole app (android/ and ios/ included)
 - `npm run lint` — ESLint (React Native rules); must have 0 errors
 
-Run `npm run typecheck && npm test && npm run lint` before every commit (CI runs the same on every push and pull request).
+Run `npm run typecheck && npm test && npm run lint` before every commit (CI runs the same on every pull request and every push to `main`: `.github/workflows/ci.yml`).
 
 ## Architecture
 - `src/data/` — types and the built-in seed catalog. Genres must come from `GENRES`.
@@ -30,7 +30,7 @@ Run `npm run typecheck && npm test && npm run lint` before every commit (CI runs
 ## Conventions
 - Every touchable gets `accessibilityRole` and a label; touch targets ≥ 44 pt.
 - Bump the `persist` `version` in useCollection.ts and add a `migrate` when the stored shape changes.
-- Conventional Commits (`feat(search): …`), small PRs, never push to `main` directly.
+- Conventional Commits (`feat(search): …`), small PRs, never push to `main` directly. Branches, reviews, tags and the changelog: see `CONTRIBUTING.md`.
 - Never commit secrets (`.env`, `server/.env`, API keys, keystores — only the template `debug.keystore`).
 - Every new source file starts with the AI-assistance + third-party-references header (see README › "AI use and sources"); keep it accurate when imports change.
 - Never store tokens, passwords or keys in MMKV/AsyncStorage; never log them (server included). Show `friendlyAuthError()` text, not raw server errors.

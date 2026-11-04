@@ -1,0 +1,38 @@
+# CineShelf · AI-assisted: written with Claude (Anthropic) via Claude Code, Nov 2026, from my requirements.
+# See README › "AI use and sources". Uses GitHub's actions/checkout and actions/setup-node (MIT).
+#
+# The same checks as before every commit (see CONTRIBUTING.md): typecheck, tests and lint on Node 24.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A newer push to the same branch or pull request cancels the run that is now out of date.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Typecheck, tests, lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install
+        run: npm ci
+      - name: Typecheck (app and server)
+        run: npm run typecheck
+      - name: Tests (Vitest)
+        run: npm test
+      - name: Lint (0 errors allowed)
+        run: npm run lint
